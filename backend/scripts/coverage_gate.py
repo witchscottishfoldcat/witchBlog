@@ -22,6 +22,7 @@ TEST_FILES = [
     "tests/test_game_showcase_auth.py",
     "tests/test_site_config_revalidate.py",
     "tests/test_link_category_validation.py",
+    "tests/test_editor_and_lists.py",
     "tests/test_links_random_route.py",
     "tests/test_error_envelope.py",
     "tests/test_project_stats_sync.py",

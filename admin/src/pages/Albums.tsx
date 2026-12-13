@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Images, Pencil, Trash2, Loader2, Camera, Globe, Lock } from 'lucide-react';
@@ -32,9 +33,9 @@ export default function Albums() {
       setTotal(all.length);
       const skip = (page - 1) * limit;
       setAlbums(all.slice(skip, skip + limit));
-    } catch (error: any) {
+    } catch (error) {
       console.error('加载相册失败:', error);
-      alert(`加载相册失败: ${error?.body?.detail || error?.message || '未知错误'}`);
+      alert(`加载相册失败: ${requestError(error).message || '未知错误'}`);
       setAlbums([]);
       setTotal(0);
     } finally {

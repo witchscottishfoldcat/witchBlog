@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState, useCallback } from 'react';
 import { RefreshCw, Play, Power, PowerOff, Loader2, AlertCircle, ListChecks } from 'lucide-react';
 import { schedulerApi, type TaskStatus } from '../services/schedulerApi';
@@ -40,8 +41,8 @@ export default function ScheduledTasks() {
       setTotal(res.total ?? 0);
       setEnabledCount(res.enabled_count ?? 0);
       setDisabledCount(res.disabled_count ?? 0);
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || e?.message || '加载失败');
+    } catch (e) {
+      setError(requestError(e).message || '加载失败');
       setTasks([]);
       setTotal(0);
       setEnabledCount(0);
@@ -62,8 +63,8 @@ export default function ScheduledTasks() {
     try {
       await schedulerApi.enable(name);
       await loadTasks();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || e?.message || '启用失败');
+    } catch (e) {
+      alert(requestError(e).message || '启用失败');
     } finally {
       setActioning(null);
     }
@@ -74,8 +75,8 @@ export default function ScheduledTasks() {
     try {
       await schedulerApi.disable(name);
       await loadTasks();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || e?.message || '禁用失败');
+    } catch (e) {
+      alert(requestError(e).message || '禁用失败');
     } finally {
       setActioning(null);
     }
@@ -92,8 +93,8 @@ export default function ScheduledTasks() {
         alert(res.error || '执行失败');
       }
       await loadTasks();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || e?.message || '触发失败');
+    } catch (e) {
+      alert(requestError(e).message || '触发失败');
     } finally {
       setActioning(null);
     }

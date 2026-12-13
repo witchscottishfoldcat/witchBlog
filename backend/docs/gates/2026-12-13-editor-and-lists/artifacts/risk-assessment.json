@@ -1,0 +1,52 @@
+{
+  "assessments": {
+    "migration": {
+      "hit": false,
+      "note": "无数据库结构变更。"
+    },
+    "public-api": {
+      "hit": true,
+      "note": "新增按编号读取公开文章的接口。管理列表支持显示停用项，追番批量接口增加可选 ID 列表，保留旧的 limit 参数。"
+    },
+    "auth-privacy": {
+      "hit": true,
+      "note": "文章新增详情接口仅查公开记录。默认列表仍仅返回启用项。"
+    },
+    "prod-config": {
+      "hit": false,
+      "note": "未更改生产配置。"
+    },
+    "irreversible": {
+      "hit": true,
+      "note": "删除旧对象前先确认数据库写入成功，提交失败时回收新对象。"
+    },
+    "external-effects": {
+      "hit": true,
+      "note": "涉及对象存储和追番元数据请求。测试仅使用模拟服务。"
+    },
+    "untrusted-input": {
+      "hit": true,
+      "note": "文章标题、友链分类和追番批量参数均在请求模型或路由校验。"
+    },
+    "supply-chain": {
+      "hit": false,
+      "note": "后端未新增依赖。"
+    },
+    "secrets-crypto": {
+      "hit": false,
+      "note": "未更改密钥或加密算法。"
+    },
+    "bulk-data": {
+      "hit": true,
+      "note": "管理端只更新明确勾选的记录。每条单独提交，失败时单独回滚。"
+    },
+    "slo-capacity": {
+      "hit": true,
+      "note": "文章和归档按页收集，详情按主键直接查询。"
+    },
+    "infra-exposure": {
+      "hit": false,
+      "note": "仅本地修改，未部署。"
+    }
+  }
+}

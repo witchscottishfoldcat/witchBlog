@@ -16,7 +16,7 @@ import PostList from '@/components/PostList'
 import MobilePageHeader from '@/components/mobile/MobilePageHeader'
 import PageIntroCard from '@/components/PageIntroCard'
 import { NAV_ROUTES } from '@/constants'
-import { getPublicMdFiles, getArchives, convertMdFileToPost, convertArchiveToPost } from '@/lib/api'
+import { getAllPublicMdFiles, getAllPublicArchives, convertMdFileToPost, convertArchiveToPost } from '@/lib/api'
 import { logger } from '@/lib/logger'
 import { locales } from '@/i18n'
 import { getSiteBaseUrl } from '@/lib/site-url'
@@ -88,8 +88,8 @@ export default async function PostsPage({
   try {
     // 从后端 API 获取文章（MD 文件 + 归档）
     const [mdFilesResponse, archives] = await Promise.all([
-      getPublicMdFiles({ skip: 0, limit: 100 }),
-      getArchives({ skip: 0, limit: 100, is_public: true }),
+      getAllPublicMdFiles(),
+      getAllPublicArchives(),
     ])
 
     const mdPosts = mdFilesResponse.files.map((file) => convertMdFileToPost(file, locale))

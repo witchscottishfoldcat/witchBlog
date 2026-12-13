@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Service } from '../services';
@@ -21,13 +22,7 @@ export default function UserEdit() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadUser();
-    }
-  }, [id, isEdit]);
-
-  const loadUser = async () => {
+  const loadUser = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -45,7 +40,13 @@ export default function UserEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadUser();
+    }
+  }, [loadUser, id, isEdit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,9 +71,9 @@ export default function UserEdit() {
         await Service.createUserApiV1UsersPost(createData);
       }
       navigate('/users');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }

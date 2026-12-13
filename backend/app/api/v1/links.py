@@ -67,6 +67,7 @@ async def get_links_paginated(
     ),
     tags: Optional[str] = Query(None, description="标签，多个标签用逗号分隔"),
     is_active: Optional[bool] = Query(True, description="是否启用"),
+    include_inactive: bool = False,
     page: int = Query(1, ge=1, description="页码"),
     size: int = Query(20, ge=1, le=100, description="每页数量"),
     sort_by: str = Query(
@@ -75,6 +76,8 @@ async def get_links_paginated(
     db: Session = Depends(get_db),
 ):
     """分页获取链接列表"""
+    if include_inactive:
+        is_active = None
     service = LinkService(db)
     skip = (page - 1) * size
 
@@ -305,6 +308,8 @@ async def upload_image_to_link(
             raise HTTPException(status_code=404, detail="链接不存在")
 
         return _rewrite_link_image_url(updated_link)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"图片上传失败: {type(e).__name__}: {e}")
         raise HTTPException(status_code=500, detail="图片上传失败")

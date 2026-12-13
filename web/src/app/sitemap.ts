@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next'
-import { getArchives, getPublicMdFiles } from '@/lib/api'
+import { archiveSlug, getAllPublicArchives, getAllPublicMdFiles } from '@/lib/api'
 import { locales } from '@/i18n'
 import { logger } from '@/lib/logger'
 import { getSiteBaseUrl } from '@/lib/site-url'
@@ -33,8 +33,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const [mdFilesResponse, archives] = await Promise.all([
-      getPublicMdFiles({ skip: 0, limit: 1000 }),
-      getArchives({ skip: 0, limit: 1000, is_public: true }),
+      getAllPublicMdFiles(),
+      getAllPublicArchives(),
     ])
 
     const publicPosts = [
@@ -47,7 +47,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...archives
         .filter((archive) => archive.is_public && !archive.encrypted)
         .map((archive) => ({
-          slug: archive.id.toString(),
+          slug: archiveSlug(archive.id),
           updatedAt: archive.updated_at || archive.published || archive.archive_date,
         })),
     ]

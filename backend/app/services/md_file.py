@@ -16,6 +16,7 @@ from app.services.md_monitor_service import (
     invalidate_cache_on_file_update,
 )
 from app.services.minio_service import minio_service as _minio_singleton
+from app.services.storage_cleanup import discard_object
 
 
 class MDFileService:
@@ -111,7 +112,12 @@ class MDFileService:
         total = query.count()
 
         # 分页
-        files = query.order_by(desc(MDFile.created_at)).offset(skip).limit(limit).all()
+        files = (
+            query.order_by(desc(MDFile.created_at), desc(MDFile.id))
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
 
         # 刷新私有文件的URL
         if refresh_private_urls:
@@ -223,129 +229,69 @@ class MDFileService:
         is_superuser: bool = False,
     ) -> MDFile:
         """更新MD文件"""
-        file = self.get_file(db, file_id, check_permission=is_superuser is False)
+        file = self.get_file(
+            db, file_id, refresh_url=False, check_permission=is_superuser is False
+        )
 
         # 检查权限：非所有者且非超级管理员无权更新
         if file.owner_id != user_id and not is_superuser:
             raise BadRequestException("无权更新此文件")
 
-        update_data = file_update.dict(exclude_unset=True)
-        content_changed = "content" in update_data
+        update_data = file_update.model_dump(exclude_unset=True)
+        content = update_data.pop("content", None)
+        content_changed = content is not None
+        public = update_data.get("is_public", file.is_public)
+        old_object = file.object_name
+        new_object = None
 
-        # 检查是否更改了公开状态
-        is_public_changed = (
-            "is_public" in update_data and update_data["is_public"] != file.is_public
-        )
-        new_is_public = update_data.get("is_public", file.is_public)
+        if not content_changed and public != file.is_public:
+            content = self.minio_service.get_file_content(old_object)
 
-        # 如果更新了内容或公开状态改变，需要重新上传到MinIO
-        if content_changed or is_public_changed:
-            content = update_data.pop("content", None)
-
-            # 如果没有提供内容但有公开状态改变，需要获取当前内容
-            if content is None and is_public_changed:
-                content = self.minio_service.get_file_content(file.object_name)
-
-            # 删除旧文件（如果存在）
-            if file.object_name:
-                self.minio_service.delete_file(file.object_name)
-
-            # 处理公开状态改变
-            if is_public_changed:
-                # 根据新的公开状态选择存储位置
-                if new_is_public:
-                    # 文件变为公开，上传到公开位置
-                    minio_info = self.minio_service.upload_content(
-                        content=content,
-                        filename=file.original_filename,
-                        folder="md_files",
-                        is_public=True,  # 明确指定为公开
-                    )
-                    # 公开文件使用永久URL
-                    file_url = self.minio_service.get_file_url(
-                        minio_info["object_name"], presigned=False
-                    )
-                else:
-                    # 文件变为私有，上传到私有位置
-                    minio_info = self.minio_service.upload_content(
-                        content=content,
-                        filename=file.original_filename,
-                        folder="md_files",
-                        is_public=False,  # 明确指定为私有
-                    )
-                    # 私有文件使用预签名URL
-                    file_url = self.minio_service.get_file_url(
-                        minio_info["object_name"], presigned=True
-                    )
-
-                # 更新数据库中的object_name和相关信息
-                update_data["object_name"] = minio_info["object_name"]
-                update_data["file_size"] = minio_info["size"]
-                update_data["etag"] = minio_info["etag"]
-                update_data["file_url"] = file_url
-            else:
-                # 只是更新内容，不改变公开状态
-                # 根据当前公开状态选择存储位置
-                minio_info = self.minio_service.upload_content(
+        # 先写独立对象。数据库确认引用新对象后才能清理旧版本。
+        try:
+            if content is not None:
+                info = self.minio_service.upload_content(
                     content=content,
                     filename=file.original_filename,
                     folder="md_files",
-                    is_public=bool(file.is_public),
+                    is_public=bool(public),
+                )
+                new_object = info["object_name"]
+                update_data.update(
+                    object_name=new_object,
+                    file_size=info["size"],
+                    file_url=self.minio_service.get_file_url(
+                        new_object, presigned=not public
+                    ),
+                    etag=info["etag"],
+                    word_count=len(re.findall(r"\w+", content)),
                 )
 
-                # 生成URL
-                if file.is_public:
-                    # 公开文件使用永久URL
-                    file_url = self.minio_service.get_file_url(
-                        minio_info["object_name"], presigned=False
-                    )
-                else:
-                    # 私有文件使用预签名URL
-                    file_url = self.minio_service.get_file_url(
-                        minio_info["object_name"], presigned=True
-                    )
-
-                # 更新MinIO相关信息
-                update_data["object_name"] = minio_info["object_name"]
-                update_data["file_size"] = minio_info["size"]
-                update_data["file_url"] = file_url
-                update_data["etag"] = minio_info["etag"]
-
-            if content:
-                # 更新字数
-                update_data["word_count"] = len(re.findall(r"\w+", content))
-
-        # 更新其他字段
-        for field, value in update_data.items():
-            setattr(file, field, value)
-
-        db.commit()
-        db.refresh(file)
-
-        # 设置proxy_url（如果尚未设置）
-        if not file.proxy_url:
-            file.proxy_url = f"{MD_PROXY_URL_PREFIX}{file_id}"
+            for field, value in update_data.items():
+                setattr(file, field, value)
+            if not file.proxy_url:
+                file.proxy_url = f"{MD_PROXY_URL_PREFIX}{file_id}"
             db.commit()
-            db.refresh(file)
+        except Exception:
+            db.rollback()
+            if new_object and new_object != old_object:
+                discard_object(self.minio_service, new_object)
+            raise
+
+        if new_object and new_object != old_object:
+            discard_object(self.minio_service, old_object)
+        db.refresh(file)
 
         # 使缓存失效
         invalidate_cache_on_file_update(file_id, db)
 
-        # 如果更新了内容，解析并存储front-matter元数据
-        if content_changed:
+        if content_changed and content is not None:
             try:
-                # 获取更新后的内容
-                if content is None:
-                    # 如果没有提供新内容，从MinIO获取当前内容
-                    content = self.minio_service.get_file_content(file.object_name)
-
-                # 解析并存储元数据
                 MDMetadataService.parse_and_store_metadata(db, file, content)
                 db.refresh(file)
-            except Exception as e:
-                # 不影响文件更新，只记录错误
-                logger = __import__("loguru").logger
-                logger.error(f"更新元数据失败: {str(e)}")
+            except Exception:
+                db.rollback()
+                logger.exception("更新元数据失败: {}", file_id)
 
         return file
 
@@ -353,31 +299,22 @@ class MDFileService:
         self, db: Session, file_id: int, user_id: int, is_superuser: bool = False
     ) -> bool:
         """删除MD文件"""
-        file = self.get_file(db, file_id, check_permission=is_superuser is False)
+        file = self.get_file(
+            db, file_id, refresh_url=False, check_permission=is_superuser is False
+        )
 
         # 检查权限：非所有者且非超级管理员无权删除
         if file.owner_id != user_id and not is_superuser:
             raise BadRequestException("无权删除此文件")
 
-        # 从object_name指向的位置删除文件
-        self.minio_service.delete_file(file.object_name)
-
-        # 如果是公开文件且object_name不指向公开位置，尝试从公开位置删除
+        objects = {file.object_name}
         if file.is_public and not file.object_name.startswith("public/"):
-            try:
-                # 尝试从公开位置删除，提取文件名
-                file_name = file.object_name.split("/")[-1]  # 获取文件名部分
-                public_object_name = f"{MD_FILES_PREFIX}{file_name}"  # 公开位置的object_name
-                self.minio_service.delete_file(public_object_name)
-            except Exception:
-                pass  # 如果文件不存在，忽略错误
-
-        # 保存文件URL用于缓存失效
+            objects.add(f"{MD_FILES_PREFIX}{file.object_name.rsplit('/', 1)[-1]}")
         file_url = file.file_url
-
-        # 从数据库删除记录
         db.delete(file)
         db.commit()
+        for name in objects:
+            discard_object(self.minio_service, name)
 
         # 使缓存失效
         invalidate_cache_on_file_delete(file_url)

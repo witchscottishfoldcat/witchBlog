@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { PhotoResponse } from './PhotoResponse';
 /**
  * 照片列表响应模型

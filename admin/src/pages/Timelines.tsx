@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Plus, Calendar, MapPin, Clock, Wrench, Pencil, Trash2, Loader2 } from 'lucide-react';
 import { Service } from '../services';
@@ -14,11 +15,7 @@ export default function Timelines() {
   const [filter, setFilter] = useState<'all' | 'my'>('all');
   const limit = 20;
 
-  useEffect(() => {
-    loadTimelines();
-  }, [page, filter, location.key]);
-
-  const loadTimelines = async () => {
+  const loadTimelines = useCallback(async () => {
     setLoading(true);
     try {
       if (filter === 'my') {
@@ -55,17 +52,20 @@ export default function Timelines() {
       const skip = (page - 1) * limit;
       setTimelines(merged.slice(skip, skip + limit));
       setTotal(merged.length);
-    } catch (error: any) {
+    } catch (error) {
       console.error('加载时间线失败:', error);
       console.error('错误详情:', error);
-      console.error('错误响应:', error?.body || error?.response?.data);
-      alert(`加载时间线失败: ${error?.message || error?.body?.detail || '未知错误'}`);
+      alert(`加载时间线失败: ${requestError(error).message || '未知错误'}`);
       setTimelines([]);
       setTotal(0);
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, filter]);
+
+  useEffect(() => {
+    loadTimelines();
+  }, [loadTimelines, location.key]);
 
   const handleDelete = async (id: number) => {
     if (!confirm('确定要删除这条时间线吗？')) return;

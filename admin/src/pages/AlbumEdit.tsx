@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
@@ -71,9 +72,9 @@ export default function AlbumEdit() {
         await Service.createAlbumApiV1AlbumsPost(createData);
       }
       navigate('/albums');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }

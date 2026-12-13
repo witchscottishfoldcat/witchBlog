@@ -90,9 +90,8 @@ class LinkUpdate(BaseModel):
 
     @validator("category")
     def validate_category(cls, v):
-        if v is None:
-            return None
-        return normalize_category(v)
+        # 显式清空恢复默认分类；省略字段不影响原值。
+        return normalize_category(v, default=DEFAULT_LINK_CATEGORY)
 
 
 class Link(LinkBase):

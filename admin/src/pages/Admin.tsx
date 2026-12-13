@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import {
   RefreshCw,
@@ -67,8 +68,8 @@ export default function Admin() {
         if (err?.status === 403) setError('仅超级管理员可访问系统管理');
         else setError(err?.data?.detail || '加载失败');
       }
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || e?.message || '加载失败');
+    } catch (e) {
+      setError(requestError(e).message || '加载失败');
     } finally {
       setLoading(false);
     }
@@ -117,7 +118,7 @@ export default function Admin() {
                 try {
                   const data = JSON.parse(line.slice(6));
                   setLogs((prev) => [...prev.slice(-199), data]);
-                } catch (_) {}
+                } catch { /* 忽略非 JSON 日志行 */ }
               }
             }
             read();

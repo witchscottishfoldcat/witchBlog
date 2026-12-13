@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { Plus, BarChart3, CheckSquare, XSquare, Image, FileEdit, Tv, FolderOpen, Layers, Play, Star, EyeOff, Pencil, Trash2, Loader2 } from 'lucide-react';
 import { Service } from '../services';
 import type { AnimeWatchlist } from '../services/models/AnimeWatchlist';
-import type { AnimeWatchlistList } from '../services/models/AnimeWatchlistList';
+import { AvailabilitySelect } from '../components/ManagedList';
+import { useManagedPage, updateSelectedAnime } from '../services/managedLists';
 import type { AnimeWatchlistStatusStats } from '../services/models/AnimeWatchlistStatusStats';
 import type { AnimeWatchlistCategoryStats } from '../services/models/AnimeWatchlistCategoryStats';
 import type { AnimeWatchlistTagStats } from '../services/models/AnimeWatchlistTagStats';
@@ -22,10 +23,8 @@ const getStatusBadge = (status?: string | null) =>
   STATUS_BADGES[status || ''] || { label: status || '未设置', badgeClass: 'wc-badge wc-badge-muted' };
 
 export default function AnimeWatchlist() {
-  const [animeList, setAnimeList] = useState<AnimeWatchlist[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [availability, setAvailability] = useState('all');
+  const [batchBusy, setBatchBusy] = useState(false);
   const [stats, setStats] = useState({
     status: [] as AnimeWatchlistStatusStats[],
     category: [] as AnimeWatchlistCategoryStats[],
@@ -35,66 +34,14 @@ export default function AnimeWatchlist() {
   const [filter, setFilter] = useState<'all' | 'want-watch' | 'watching' | 'completed' | 'favorites'>('all');
   const [batchMode, setBatchMode] = useState(false);
   const [selectedItems, setSelectedItems] = useState<number[]>([]);
-  const limit = 20;
+  const { items: animeList, total, page, setPage, loading, error, limit, reload: loadAnime } =
+    useManagedPage<AnimeWatchlist>('/api/v1/anime-watchlist/list', { filter, availability });
 
-  useEffect(() => {
-    loadAnime();
-    loadStats();
-  }, [page, filter]);
+  useEffect(() => { void loadStats(); }, []);
 
-  const loadAnime = async () => {
-    setLoading(true);
-    try {
-      let response: AnimeWatchlistList;
-
-      // 根据筛选条件加载不同的列表
-      if (filter === 'want-watch') {
-        const data = await Service.getWantWatchAnimeApiV1AnimeWatchlistWantWatchGet();
-        setAnimeList(Array.isArray(data) ? data : []);
-        setTotal(Array.isArray(data) ? data.length : 0);
-        setLoading(false);
-        return;
-      } else if (filter === 'watching') {
-        const data = await Service.getWatchingAnimeApiV1AnimeWatchlistWatchingGet();
-        setAnimeList(Array.isArray(data) ? data : []);
-        setTotal(Array.isArray(data) ? data.length : 0);
-        setLoading(false);
-        return;
-      } else if (filter === 'completed') {
-        const data = await Service.getCompletedAnimeApiV1AnimeWatchlistCompletedGet();
-        setAnimeList(Array.isArray(data) ? data : []);
-        setTotal(Array.isArray(data) ? data.length : 0);
-        setLoading(false);
-        return;
-      } else if (filter === 'favorites') {
-        const data = await Service.getFavoriteAnimeApiV1AnimeWatchlistFavoritesGet();
-        setAnimeList(Array.isArray(data) ? data : []);
-        setTotal(Array.isArray(data) ? data.length : 0);
-        setLoading(false);
-        return;
-      }
-
-      // 默认加载分页列表
-      response = await Service.getAnimeWatchlistPaginatedApiV1AnimeWatchlistListGet(
-        undefined, // category
-        undefined, // tags
-        undefined, // status
-        undefined, // isFavorite
-        undefined, // isActive
-        page,      // page
-        limit      // size
-      );
-
-      setAnimeList(response.items || []);
-      setTotal(response.total || 0);
-    } catch (error) {
-      console.error('加载动漫列表失败:', error);
-      alert('加载动漫列表失败，请查看控制台');
-      setAnimeList([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-    }
+  const changePage = (next: number) => {
+    setSelectedItems([]);
+    setPage(next);
   };
 
   const loadStats = async () => {
@@ -119,6 +66,7 @@ export default function AnimeWatchlist() {
 
     try {
       await Service.deleteAnimeWatchlistItemApiV1AnimeWatchlistItemIdDelete(id);
+      setSelectedItems([]);
       loadAnime();
       loadStats();
     } catch (error) {
@@ -144,31 +92,24 @@ export default function AnimeWatchlist() {
     }
   };
 
-  const handleBatchUpdateCovers = async () => {
-    if (!confirm('确定要批量更新所有动漫的封面吗？')) return;
-
+  const handleBatch = async (action: 'covers' | 'metadata') => {
+    if (batchBusy || !selectedItems.length) return;
+    const label = action === 'covers' ? '封面' : '元数据';
+    if (!confirm('仅更新选中的 ' + selectedItems.length + ' 条记录的' + label + '？')) return;
+    setBatchBusy(true);
     try {
-      await Service.batchUpdateAnimeCoversApiV1AnimeWatchlistBatchUpdateCoversPost(50);
-      alert('批量更新封面成功！');
+      const result = await updateSelectedAnime(action, selectedItems);
+      if (result.error) throw new Error(result.error);
+      alert('成功 ' + result.success + ' 条，失败 ' + result.failed + ' 条，跳过 ' + result.skipped + ' 条');
+      setSelectedItems([]);
       setBatchMode(false);
       loadAnime();
+      void loadStats();
     } catch (error) {
-      console.error('批量更新封面失败:', error);
-      alert('批量更新封面失败');
-    }
-  };
-
-  const handleBatchUpdateMetadata = async () => {
-    if (!confirm('确定要批量更新所有动漫的元数据吗？')) return;
-
-    try {
-      await Service.batchUpdateAnimeMetadataApiV1AnimeWatchlistBatchUpdateMetadataPost(50);
-      alert('批量更新元数据成功！');
-      setBatchMode(false);
-      loadAnime();
-    } catch (error) {
-      console.error('批量更新元数据失败:', error);
-      alert('批量更新元数据失败');
+      console.error('批量更新失败', error);
+      alert('批量更新失败，请重试');
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -207,21 +148,26 @@ export default function AnimeWatchlist() {
 
       <div className="wc-toolbar">
         <div className="wc-chip-row">
-          <button type="button" className={`wc-chip ${filter === 'all' ? 'wc-chip-active' : ''}`} onClick={() => setFilter('all')}>全部</button>
-          <button type="button" className={`wc-chip ${filter === 'want-watch' ? 'wc-chip-active' : ''}`} onClick={() => setFilter('want-watch')}>想看</button>
-          <button type="button" className={`wc-chip ${filter === 'watching' ? 'wc-chip-active' : ''}`} onClick={() => setFilter('watching')}>正在看</button>
-          <button type="button" className={`wc-chip ${filter === 'completed' ? 'wc-chip-active' : ''}`} onClick={() => setFilter('completed')}>已完成</button>
-          <button type="button" className={`wc-chip ${filter === 'favorites' ? 'wc-chip-active' : ''}`} onClick={() => setFilter('favorites')}>收藏</button>
+          <button type="button" className={`wc-chip ${filter === 'all' ? 'wc-chip-active' : ''}`} onClick={() => { setFilter('all'); changePage(1); }}>全部</button>
+          <button type="button" className={`wc-chip ${filter === 'want-watch' ? 'wc-chip-active' : ''}`} onClick={() => { setFilter('want-watch'); changePage(1); }}>想看</button>
+          <button type="button" className={`wc-chip ${filter === 'watching' ? 'wc-chip-active' : ''}`} onClick={() => { setFilter('watching'); changePage(1); }}>正在看</button>
+          <button type="button" className={`wc-chip ${filter === 'completed' ? 'wc-chip-active' : ''}`} onClick={() => { setFilter('completed'); changePage(1); }}>已完成</button>
+          <button type="button" className={`wc-chip ${filter === 'favorites' ? 'wc-chip-active' : ''}`} onClick={() => { setFilter('favorites'); changePage(1); }}>收藏</button>
         </div>
       </div>
 
+      <div className="wc-page-actions">
+        <AvailabilitySelect value={availability} onChange={value => { setAvailability(value); changePage(1); }} />
+        {error && <button type="button" onClick={loadAnime}>{error}</button>}
+      </div>
       {batchMode && (
         <div className="wc-card aw-batch-bar">
-          <span className="aw-batch-label">批量操作模式</span>
-          <button type="button" className="wc-btn wc-btn-secondary" onClick={handleBatchUpdateCovers}>
+          <span className="aw-batch-label">已选 {selectedItems.length} 项</span>
+          <button type="button" className="wc-btn wc-btn-secondary" disabled={loading || batchBusy} onClick={() => setSelectedItems(animeList.map(item => item.id))}>全选本页</button>
+          <button type="button" className="wc-btn wc-btn-secondary" disabled={!selectedItems.length || batchBusy || loading} onClick={() => handleBatch('covers')}>
             <Image size={16} /> 批量更新封面
           </button>
-          <button type="button" className="wc-btn wc-btn-secondary" onClick={handleBatchUpdateMetadata}>
+          <button type="button" className="wc-btn wc-btn-secondary" disabled={!selectedItems.length || batchBusy || loading} onClick={() => handleBatch('metadata')}>
             <FileEdit size={16} /> 批量更新元数据
           </button>
         </div>
@@ -298,6 +244,7 @@ export default function AnimeWatchlist() {
                       <h3 className="wc-list-row-title">{anime.title}</h3>
                       {anime.description && <p className="wc-list-row-desc">{anime.description}</p>}
                       <div className="wc-list-row-meta">
+                        {!anime.is_active && <span className="wc-badge wc-badge-muted">已停用</span>}
                         <span className={statusBadge.badgeClass}>{statusBadge.label}</span>
                         <span><FolderOpen size={14} /> {anime.category || '未分类'}</span>
                         {anime.total_episodes && <span><Layers size={14} /> 总集数: {anime.total_episodes}</span>}
@@ -337,9 +284,9 @@ export default function AnimeWatchlist() {
 
           {totalPages > 1 && (
             <div className="wc-pagination">
-              <button type="button" className="wc-pagination-btn" disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</button>
+              <button type="button" className="wc-pagination-btn" disabled={page === 1} onClick={() => changePage(page - 1)}>上一页</button>
               <span className="wc-pagination-info">{page} / {totalPages}</span>
-              <button type="button" className="wc-pagination-btn" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</button>
+              <button type="button" className="wc-pagination-btn" disabled={page >= totalPages} onClick={() => changePage(page + 1)}>下一页</button>
             </div>
           )}
         </>

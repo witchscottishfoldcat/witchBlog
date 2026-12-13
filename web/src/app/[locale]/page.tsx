@@ -5,7 +5,7 @@ import PageLayout from '@/components/PageLayout'
 import { LeftSidebarFallback, RightSidebarFallback } from '@/components/layout/PageSidebarFallback'
 import { Suspense } from 'react'
 import {
-  getPublicMdFiles,
+  getAllPublicMdFiles,
   convertMdFileToPost,
 } from '@/lib/api'
 import MobilePageHeader from '@/components/mobile/MobilePageHeader'
@@ -139,10 +139,7 @@ async function HomePostSection({
   }> = []
 
   try {
-    const apiResponse = await getPublicMdFiles({
-      skip: 0,
-      limit: 1000,
-    })
+    const apiResponse = await getAllPublicMdFiles()
 
     const allPosts = apiResponse.files
       .map((file) => convertMdFileToPost(file, locale))

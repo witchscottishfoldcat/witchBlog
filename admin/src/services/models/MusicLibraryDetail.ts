@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { MusicTrack } from './MusicTrack';
 /**
  * 音乐库详情（包含歌曲列表）

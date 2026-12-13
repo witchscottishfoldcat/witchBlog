@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, Loader2 } from 'lucide-react';
@@ -5,6 +6,28 @@ import { Service } from '../services';
 import type { DiaryCreate, DiaryUpdate, DiaryResponse } from '../services';
 import { sanitizeEditorHtml } from '../utils/sanitize';
 import './DiaryEdit.css';
+
+// HTML 属性上下文转义：防止 URL/alt 中的引号逃出属性注入事件属性
+const escapeAttr = (value: string): string =>
+  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// 将 Markdown 转换为 HTML
+// 输出会再经 sanitizeEditorHtml 白名单净化后才写入编辑器（内容来自后端，不可信任）
+const convertMarkdownToHtml = (markdown: string): string => {
+  if (!markdown) return '';
+  return sanitizeEditorHtml(
+    markdown
+      .split('\n')
+      .map((line: string) => {
+        const imageMatch = line.match(/!\[([^\]]*)\]\(([^)]+)\)/);
+        if (imageMatch) {
+          return `<img src="${escapeAttr(imageMatch[2])}" alt="${escapeAttr(imageMatch[1])}" style="max-width: 100%; height: auto; display: block; margin: 1rem 0; border-radius: 8px; cursor: move;" draggable="true" contenteditable="false" />`;
+        }
+        return line ? `<div>${line}</div>` : '<br>';
+      })
+      .join('')
+  );
+};
 
 export default function DiaryEdit() {
   const { id } = useParams<{ id: string }>();
@@ -27,39 +50,6 @@ export default function DiaryEdit() {
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
-
-  // HTML 属性上下文转义：防止 URL/alt 中的引号逃出属性注入事件属性
-  const escapeAttr = (value: string): string =>
-    value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-  // 将 Markdown 转换为 HTML
-  // 输出会再经 sanitizeEditorHtml 白名单净化后才写入编辑器（内容来自后端，不可信任）
-  const convertMarkdownToHtml = (markdown: string): string => {
-    if (!markdown) return '';
-    return sanitizeEditorHtml(
-      markdown
-        .split('\n')
-        .map((line: string) => {
-          const imageMatch = line.match(/!\[([^\]]*)\]\(([^)]+)\)/);
-          if (imageMatch) {
-            return `<img src="${escapeAttr(imageMatch[2])}" alt="${escapeAttr(imageMatch[1])}" style="max-width: 100%; height: auto; display: block; margin: 1rem 0; border-radius: 8px; cursor: move;" draggable="true" contenteditable="false" />`;
-          }
-          return line ? `<div>${line}</div>` : '<br>';
-        })
-        .join('')
-    );
-  };
-
-  useEffect(() => {
-    if (isEdit && id) {
-      loadDiary();
-    } else if (contentEditableRef.current) {
-      // 新建日记时，清空编辑器
-      contentEditableRef.current.innerHTML = '';
-    }
-  }, [id, isEdit]);
-
-
 
   // 初始化编辑器图片拖拽功能
   useEffect(() => {
@@ -107,7 +97,7 @@ export default function DiaryEdit() {
     };
   }, [formData.content]);
 
-  const loadDiary = async () => {
+  const loadDiary = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -135,7 +125,16 @@ export default function DiaryEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadDiary();
+    } else if (contentEditableRef.current) {
+      // 新建日记时，清空编辑器
+      contentEditableRef.current.innerHTML = '';
+    }
+  }, [loadDiary, id, isEdit]);
 
   const handleAddTag = () => {
     if (formData.tagInput.trim()) {
@@ -194,7 +193,7 @@ export default function DiaryEdit() {
       // - original_filename: 原始文件名（必需）
       // - file_size: 文件大小（必需）
       // - mime_type: MIME 类型（必需）
-      const imageInfo: Record<string, any> = {
+      const imageInfo = {
         minio_object_name: uploadUrlData.object_name,
         original_filename: file.name,
         file_size: file.size,
@@ -207,34 +206,9 @@ export default function DiaryEdit() {
       
       // 返回图片URL
       return savedImage.image_url || null;
-    } catch (error: any) {
+    } catch (error) {
       console.error('上传图片失败:', error);
-      console.error('完整错误对象:', error);
-      console.error('错误响应:', error?.response);
-      console.error('错误 body:', error?.body);
-      console.error('错误 data:', error?.response?.data);
-      
-      const errorDetail = error?.body?.detail || error?.response?.data?.detail || error?.response?.data;
-      let errorMsg = '上传图片失败';
-      
-      if (errorDetail) {
-        if (typeof errorDetail === 'string') {
-          errorMsg = errorDetail;
-        } else if (Array.isArray(errorDetail)) {
-          errorMsg = errorDetail.map((d: any) => {
-            if (typeof d === 'string') return d;
-            return d.msg || d.loc?.join('.') + ': ' + d.msg || JSON.stringify(d);
-          }).join(', ');
-        } else if (typeof errorDetail === 'object') {
-          errorMsg = JSON.stringify(errorDetail, null, 2);
-        } else {
-          errorMsg = String(errorDetail);
-        }
-      } else if (error?.message) {
-        errorMsg = error.message;
-      }
-      
-      console.error('解析后的错误信息:', errorMsg);
+      const errorMsg = requestError(error).message || '上传图片失败';
       alert(`上传图片失败: ${errorMsg}\n\n请查看控制台获取详细信息`);
       return null;
     } finally {
@@ -321,7 +295,7 @@ export default function DiaryEdit() {
     }
   };
 
-  const handleDrop = useCallback(async (e: React.DragEvent<HTMLDivElement>) => {
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
 
@@ -388,7 +362,7 @@ export default function DiaryEdit() {
         insertImageAtCursor(imageUrl);
       }
     }
-  }, [isEdit, id]);
+  };
 
   const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -455,7 +429,7 @@ export default function DiaryEdit() {
     updateContentFromEditor();
   };
 
-  const handlePaste = useCallback(async (e: React.ClipboardEvent<HTMLDivElement>) => {
+  const handlePaste = async (e: React.ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
     const items = e.clipboardData.items;
     
@@ -503,7 +477,7 @@ export default function DiaryEdit() {
         });
       }
     }
-  }, [isEdit, id]);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -533,9 +507,9 @@ export default function DiaryEdit() {
         await Service.createDiaryApiV1DiariesPost(createData);
       }
       navigate('/diaries');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }

@@ -9,9 +9,9 @@ export default function Projects() {
   const [projects, setProjects] = useState<RelatedProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
-    platform: [] as Array<Record<string, any>>,
-    tag: [] as Array<Record<string, any>>,
-    language: [] as Array<Record<string, any>>,
+    platform: [] as Array<Record<string, string | number>>,
+    tag: [] as Array<Record<string, string | number>>,
+    language: [] as Array<Record<string, string | number>>,
   });
   const [showStats, setShowStats] = useState(false);
 

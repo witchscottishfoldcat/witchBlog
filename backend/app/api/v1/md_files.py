@@ -16,6 +16,7 @@ from app.api.deps import get_current_active_superuser, get_current_active_user
 from app.core.database import get_db
 from app.core.unified_logging import get_logger
 from app.core.uploads import ensure_upload_size
+from app.models.md_file import MDFile as MDFileModel
 from app.models.user import User
 from app.schemas.md_file import (
     MDFile,
@@ -145,6 +146,19 @@ def list_public_md_files(
 
     response.headers["Cache-Control"] = "no-store"
     return MDFileList(files=files, total=total)
+
+
+@router.get("/public/{file_id}", response_model=MDFile)
+def get_public_md_file(file_id: int, db: Session = Depends(get_db)):
+    """按主键读取公开文章，详情页无需扫描整份列表。"""
+    article = (
+        db.query(MDFileModel)
+        .filter(MDFileModel.id == file_id, MDFileModel.is_public.is_(True))
+        .first()
+    )
+    if article is None:
+        raise HTTPException(status_code=404, detail="文章不存在")
+    return article
 
 
 @router.get("/{file_id}", response_model=MDFile)

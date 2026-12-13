@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, ImageDown, ExternalLink } from 'lucide-react';
 import { Service } from '../services';
@@ -31,13 +31,7 @@ export default function AnimeWatchlistEdit() {
   const [coverError, setCoverError] = useState(false);
   const [loadingCover, setLoadingCover] = useState(false);
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadAnime();
-    }
-  }, [id, isEdit]);
-
-  const loadAnime = async () => {
+  const loadAnime = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -66,7 +60,13 @@ export default function AnimeWatchlistEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadAnime();
+    }
+  }, [loadAnime, id, isEdit]);
 
   const handleGetCoverUrl = async () => {
     if (!id) {

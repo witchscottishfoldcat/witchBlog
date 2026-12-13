@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Mail, Calendar, Crown, User as UserIcon, Pencil, Trash2, Loader2 } from 'lucide-react';
 import { Service } from '../services';
 import type { User as UserModel } from '../services/models/User';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/useToast';
 import { ConfirmModal } from '../components/Modal';
 import './Users.css';
 
@@ -18,11 +18,7 @@ export default function Users() {
   const toast = useToast();
   const limit = 20;
 
-  useEffect(() => {
-    loadUsers();
-  }, [page]);
-
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
       const skip = (page - 1) * limit;
@@ -36,7 +32,11 @@ export default function Users() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, toast]);
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
 
   const confirmDelete = async () => {
     if (!deleteTargetId) return;

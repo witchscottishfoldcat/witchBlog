@@ -1,10 +1,10 @@
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Upload, Plus, Search, Calendar, FileText, FolderTree, Globe, Lock, Download, Archive, Trash2, Pencil, ChevronDown, Loader2, X } from 'lucide-react';
 import { MdService } from '../services';
 import type { MDFile } from '../services/models/MDFile';
 import type { MDFileList } from '../services/models/MDFileList';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/useToast';
 import { ConfirmModal, PromptModal } from '../components/Modal';
 import './MDFiles.css';
 
@@ -34,10 +34,6 @@ export default function MDFiles() {
 
   const [showSearchToolbar, setShowSearchToolbar] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    loadFiles();
-  }, [page, search, showPublicOnly]);
 
   // 翻页时回到列表顶部，并清空跨页选择（避免选中了别页看不见的文章还批量操作）
   useEffect(() => {
@@ -70,7 +66,7 @@ export default function MDFiles() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showSearchToolbar]);
 
-  const loadFiles = async () => {
+  const loadFiles = useCallback(async () => {
     setLoading(true);
     try {
       const skip = (page - 1) * limit;
@@ -89,7 +85,11 @@ export default function MDFiles() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, search, showPublicOnly, toast]);
+
+  useEffect(() => {
+    loadFiles();
+  }, [loadFiles]);
 
   const confirmDelete = async () => {
     if (!deleteTargetId) return;
@@ -128,7 +128,8 @@ export default function MDFiles() {
       if (typeof response === 'string') {
         content = response;
       } else if (response && typeof response === 'object') {
-        content = (response as any).content || JSON.stringify(response, null, 2);
+        content = 'content' in response && typeof response.content === 'string'
+          ? response.content : JSON.stringify(response, null, 2);
       }
       const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
       const url = window.URL.createObjectURL(blob);

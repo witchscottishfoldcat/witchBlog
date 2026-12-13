@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus,
@@ -79,7 +80,7 @@ export default function Games() {
   });
   const size = 20;
 
-  const loadGames = async () => {
+  const loadGames = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -96,26 +97,26 @@ export default function Games() {
       setGames(res.items ?? []);
       setTotal(res.total ?? 0);
       setPages(res.pages ?? 0);
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || e?.message || '加载失败');
+    } catch (e) {
+      setError(requestError(e).message || '加载失败');
       setGames([]);
       setTotal(0);
       setPages(0);
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, filter]);
+
+  useEffect(() => {
+    loadGames();
+  }, [loadGames]);
 
   const loadStats = async () => {
     try {
       const data = await gameShowcaseApi.getStats();
       setStats(data);
-    } catch (_) {}
+    } catch { /* 统计加载失败时保留列表 */ }
   };
-
-  useEffect(() => {
-    loadGames();
-  }, [page, filter.status, filter.platform, filter.category, filter.is_favorite, filter.is_r18]);
 
   useEffect(() => {
     if (showStats) loadStats();
@@ -133,12 +134,12 @@ export default function Games() {
         import_all: importForm.import_all,
         default_status: importForm.default_status,
       });
-      alert(res?.message || `导入完成: 新增 ${res?.imported ?? 0}, 更新 ${res?.updated ?? 0}`);
+      alert(requestError(res).message || `导入完成: 新增 ${res?.imported ?? 0}, 更新 ${res?.updated ?? 0}`);
       setShowImport(false);
       setImportForm((f) => ({ ...f, steam_id: '' }));
       loadGames();
-    } catch (e: any) {
-      const msg = e?.response?.data?.detail ?? e?.message ?? '导入失败';
+    } catch (e) {
+      const msg = requestError(e).message ?? '导入失败';
       alert(typeof msg === 'object' ? JSON.stringify(msg) : msg);
     } finally {
       setImportLoading(false);
@@ -153,10 +154,10 @@ export default function Games() {
     setSyncLoading(true);
     try {
       const res = await gameShowcaseApi.syncFromSteam(importForm.steam_id.trim());
-      alert(res?.message || '同步完成');
+      alert(requestError(res).message || '同步完成');
       loadGames();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || e?.message || '同步失败');
+    } catch (e) {
+      alert(requestError(e).message || '同步失败');
     } finally {
       setSyncLoading(false);
     }
@@ -167,8 +168,8 @@ export default function Games() {
     try {
       await gameShowcaseApi.delete(id);
       loadGames();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || e?.message || '删除失败');
+    } catch (e) {
+      alert(requestError(e).message || '删除失败');
     }
   };
 

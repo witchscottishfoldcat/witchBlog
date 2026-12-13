@@ -3,59 +3,33 @@ import { Link } from 'react-router-dom';
 import { Plus, BarChart3, Shuffle, FolderOpen, ExternalLink, Pencil, Trash2, ChevronDown, Globe, RefreshCw, Loader2 } from 'lucide-react';
 import { Service } from '../services';
 import type { Link as LinkType } from '../services/models/Link';
-import type { LinkList } from '../services/models/LinkList';
+import { AvailabilitySelect } from '../components/ManagedList';
+import { useManagedPage } from '../services/managedLists';
 import type { LinkCategoryStats } from '../services/models/LinkCategoryStats';
 import './Links.css';
 
 export default function Links() {
-  const [links, setLinks] = useState<LinkType[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [availability, setAvailability] = useState('all');
+  const [tags, setTags] = useState('');
+  const { items: links, total, page, setPage, loading, error, limit, reload: loadLinks } =
+    useManagedPage<LinkType>('/api/v1/links/list', { availability, tags });
   const [stats, setStats] = useState<LinkCategoryStats[]>([]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [showStats, setShowStats] = useState(false);
   const [randomLinks, setRandomLinks] = useState<LinkType[]>([]);
   const [showRandom, setShowRandom] = useState(false);
   const [randomCategory, setRandomCategory] = useState<string>('');
-  const limit = 20;
 
   useEffect(() => {
-    loadLinks();
-    loadStats();
-    loadTags();
-  }, [page]);
-
-  const loadLinks = async () => {
-    setLoading(true);
-    try {
-      const response: LinkList = await Service.getLinksPaginatedApiV1LinksListGet(undefined, undefined, undefined, page, limit);
-      setLinks(response.items || []);
-      setTotal(response.total || 0);
-    } catch (error) {
-      console.error('加载链接失败:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadStats = async () => {
-    try {
-      const statsData = await Service.getCategoryStatsApiV1LinksCategoriesStatsGet();
-      setStats(Array.isArray(statsData) ? statsData : []);
-    } catch (error) {
-      console.error('加载统计失败:', error);
-    }
-  };
-
-  const loadTags = async () => {
-    try {
-      const tagsData = await Service.getAllTagsApiV1LinksTagsAllGet();
-      setAllTags(Array.isArray(tagsData) ? tagsData : []);
-    } catch (error) {
-      console.error('加载标签失败:', error);
-    }
-  };
+    let active = true;
+    Service.getCategoryStatsApiV1LinksCategoriesStatsGet()
+      .then(data => { if (active) setStats(Array.isArray(data) ? data : []); })
+      .catch(error => console.error('加载统计失败:', error));
+    Service.getAllTagsApiV1LinksTagsAllGet()
+      .then(data => { if (active) setAllTags(Array.isArray(data) ? data : []); })
+      .catch(error => console.error('加载标签失败:', error));
+    return () => { active = false; };
+  }, []);
 
   const handleGetRandomLinks = async (category?: string) => {
     try {
@@ -72,15 +46,9 @@ export default function Links() {
     }
   };
 
-  const handleGetLinksByTags = async (tags: string) => {
-    try {
-      const linksData = await Service.getLinksByTagsApiV1LinksByTagsListGet(tags);
-      setLinks(Array.isArray(linksData) ? linksData : []);
-      setTotal(Array.isArray(linksData) ? linksData.length : 0);
-      setPage(1);
-    } catch (error) {
-      console.error('按标签获取链接失败:', error);
-    }
+  const handleGetLinksByTags = (tag: string) => {
+    setTags(previous => previous === tag ? '' : tag);
+    setPage(1);
   };
 
   const handleDelete = async (id: number) => {
@@ -196,6 +164,11 @@ export default function Links() {
         </section>
       )}
 
+      <div className="wc-page-actions">
+        <AvailabilitySelect value={availability} onChange={value => { setAvailability(value); setPage(1); }} />
+        {tags && <button type="button" className="wc-chip" onClick={() => handleGetLinksByTags(tags)}>清除标签 {tags} ×</button>}
+        {error && <button type="button" onClick={loadLinks}>{error}</button>}
+      </div>
       {loading ? (
         <div className="wc-loading"><Loader2 size={18} className="wc-spinner" />加载中...</div>
       ) : (
@@ -216,6 +189,7 @@ export default function Links() {
                     {link.description && <p className="wc-list-row-desc">{link.description}</p>}
                     <div className="wc-list-row-meta">
                       <span><Globe size={12} /> <span className="links-url">{link.url}</span></span>
+                      {!link.is_active && <span className="wc-badge wc-badge-muted">已停用</span>}
                       <span><FolderOpen size={12} /> {link.category || '未分类'}</span>
                       {typeof link.tags === 'string' && link.tags && (
                         <span className="wc-tag-row">

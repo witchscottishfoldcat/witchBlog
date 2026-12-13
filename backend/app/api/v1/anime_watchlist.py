@@ -1,7 +1,8 @@
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import PositiveInt
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_superuser, get_db
@@ -68,6 +69,7 @@ async def get_anime_watchlist_paginated(
     ),
     is_favorite: Optional[bool] = Query(None, description="是否收藏"),
     is_active: Optional[bool] = Query(True, description="是否启用"),
+    include_inactive: bool = False,
     page: int = Query(1, ge=1, description="页码"),
     size: int = Query(20, ge=1, le=100, description="每页数量"),
     sort_by: str = Query(
@@ -77,6 +79,8 @@ async def get_anime_watchlist_paginated(
     db: Session = Depends(get_db),
 ):
     """分页获取追番追剧列表"""
+    if include_inactive:
+        is_active = None
     service = AnimeWatchlistService(db)
     items, total = service.get_anime_watchlist_paginated(
         category=category,
@@ -228,26 +232,22 @@ async def get_anime_cover_url(item_id: int, db: Session = Depends(get_db)):
     }
 
 
+SelectedIds = Annotated[
+    Optional[List[PositiveInt]], Query(min_length=1, max_length=200)
+]
+
+
 @router.post("/batch-update-covers")
 async def batch_update_anime_covers(
     limit: int = Query(50, ge=1, le=200, description="批量处理数量限制，最大200"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_superuser),
+    ids: SelectedIds = None,
 ):
-    """
-    批量更新动漫封面图片（已废弃，请使用batch-update-metadata）
-
-    为所有没有MinIO封面图片的追番项目下载并上传封面图片
-
-    Args:
-        limit: 批量处理的数量限制
-
-    Returns:
-        dict: 包含处理结果的字典
-    """
-    service = AnimeWatchlistService(db)
-    result = service.batch_update_anime_metadata(limit=limit)
-    return result
+    """更新指定条目的封面，保留标题、标签、集数与简介。"""
+    return AnimeWatchlistService(db).batch_update_anime_metadata(
+        limit=limit, ids=ids, covers_only=True
+    )
 
 
 @router.post("/batch-update-metadata")
@@ -255,21 +255,13 @@ async def batch_update_anime_metadata(
     limit: int = Query(50, ge=1, le=200, description="批量处理数量限制，最大200"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_superuser),
+    ids: SelectedIds = None,
 ):
-    """
-    批量更新动漫元数据
-
-    为所有有URL的追番项目从B站页面提取并更新元数据
-
-    Args:
-        limit: 批量处理的数量限制
-
-    Returns:
-        dict: 包含处理结果的字典
-    """
+    """按 ID 更新元数据。旧客户端仅传 limit 时保留原有范围。"""
     service = AnimeWatchlistService(db)
-    result = service.batch_update_anime_metadata(limit=limit)
-    return result
+    if ids is None:
+        return service.batch_update_anime_metadata(limit=limit)
+    return service.batch_update_anime_metadata(limit=limit, ids=ids)
 
 
 @router.post("/", response_model=AnimeWatchlist)

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Service } from '../services';
@@ -17,17 +18,11 @@ export default function ProjectEdit() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadProject();
-    }
-  }, [id, isEdit]);
-
-  const loadProject = async () => {
+  const loadProject = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
-      const project: any = await Service.getProjectApiV1ProjectsProjectIdGet(Number(id));
+      const project = await Service.getProjectApiV1ProjectsProjectIdGet(Number(id));
       setFormData({
         projectUrl: project.url || '',
         tag: project.tag || '',
@@ -38,7 +33,13 @@ export default function ProjectEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadProject();
+    }
+  }, [loadProject, id, isEdit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,9 +53,9 @@ export default function ProjectEdit() {
         await Service.createProjectApiV1ProjectsPost(formData.projectUrl, formData.tag || '策划中');
       }
       navigate('/projects');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }

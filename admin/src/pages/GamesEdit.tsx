@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
@@ -129,8 +130,8 @@ export default function GamesEdit() {
         await gameShowcaseApi.create(payload);
       }
       navigate('/games');
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || e?.message || '保存失败');
+    } catch (e) {
+      setError(requestError(e).message || '保存失败');
     } finally {
       setSaving(false);
     }

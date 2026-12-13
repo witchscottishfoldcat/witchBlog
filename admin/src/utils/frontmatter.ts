@@ -1,10 +1,11 @@
-/*
- * Markdown frontmatter(YAML 头)解析与序列化。
- * 仅处理博客渲染用到的扁平键:title/published/description/tags/category/subcategory/pinned/encrypted,
- * 不依赖 yaml 库;解析对引号风格(直/弯引号)和 tags 写法(行内数组/短横线列表)容错。
- */
+import { isMap, isSeq, parseDocument } from 'yaml';
+
+type Original = { content: string; meta: FrontmatterMeta };
+// 与表单字段分开。直接 parse → serialize 时也能沿用未改动的头部。
+const source = Symbol('originalFrontmatter');
 
 export interface FrontmatterMeta {
+  [source]?: Original;
   title: string;
   published: string;
   description: string;
@@ -26,100 +27,74 @@ export const EMPTY_FRONTMATTER: FrontmatterMeta = {
   encrypted: false,
 };
 
-const FRONTMATTER_RE = /^\s*---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+const HEADER = /^(?:\uFEFF)?(?:[ \t]*\r?\n)*---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m;
 
-/** 去掉值两侧的引号(含中文弯引号) */
-function unquote(v: string): string {
-  return v.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
-}
-
-/** 解析 tags 值:支持 ["a", "b"]、[a, b]、以及弯引号无逗号写法 */
-function parseTagsValue(raw: string): string[] {
-  const body = raw.trim().replace(/^\[/, '').replace(/\]$/, '');
-  // 先按逗号切,再按引号边界补切(处理 “a”“b” 这种没有逗号的情况)
-  return body
-    .split(/[,，]/)
-    .flatMap((part) => part.split(/["'“”‘’]\s*["'“”‘’]/))
-    .map(unquote)
-    .filter(Boolean);
-}
-
-/** 从 Markdown 内容中拆出 frontmatter;无头部时返回空 meta + 原文 */
-export function parseFrontmatter(content: string): { meta: FrontmatterMeta; body: string } {
-  const meta: FrontmatterMeta = { ...EMPTY_FRONTMATTER };
-  const match = content.match(FRONTMATTER_RE);
-  if (!match) return { meta, body: content };
-
-  const lines = match[1].split(/\r?\n/);
-  let currentKey = '';
-
-  for (const line of lines) {
-    // 短横线列表项(仅用于 tags)
-    const listItem = line.match(/^\s*-\s+(.+)$/);
-    if (listItem && currentKey === 'tags') {
-      const tag = unquote(listItem[1]);
-      if (tag) meta.tags.push(tag);
-      continue;
-    }
-
-    const kv = line.match(/^([A-Za-z_][\w-]*)\s*:\s*(.*)$/);
-    if (!kv) continue;
-
-    const key = kv[1].toLowerCase();
-    const value = kv[2] ?? '';
-    currentKey = key;
-
-    switch (key) {
-      case 'title':
-        meta.title = unquote(value);
-        break;
-      case 'published':
-      case 'date':
-        meta.published = unquote(value);
-        break;
-      case 'description':
-        meta.description = unquote(value);
-        break;
-      case 'tags':
-        meta.tags = value.trim() ? parseTagsValue(value) : [];
-        break;
-      case 'category':
-        meta.category = unquote(value);
-        break;
-      case 'subcategory':
-      case 'sub_category':
-      case 'secondary_category':
-        meta.subcategory = unquote(value);
-        break;
-      case 'pinned':
-        meta.pinned = /^true$/i.test(value.trim());
-        break;
-      case 'encrypted':
-        meta.encrypted = /^true$/i.test(value.trim());
-        break;
-      default:
-        break;
-    }
+function readHeader(content: string) {
+  const match = HEADER.exec(content);
+  if (!match || match.index !== 0) return null;
+  const doc = parseDocument(match[1]);
+  if (doc.errors.length || (doc.contents !== null && !isMap(doc.contents))) {
+    throw new Error('无法解析文章的 YAML 头，请先检查原文件格式');
   }
-
-  return { meta, body: content.slice(match[0].length) };
+  return { doc, raw: match[0] };
 }
 
-/** 序列化 frontmatter 并拼接到正文前 */
-export function serializeFrontmatter(meta: FrontmatterMeta, body: string): string {
-  const esc = (s: string) => s.replace(/"/g, '\\"');
-  const lines = ['---'];
-  if (meta.title) lines.push(`title: ${meta.title}`);
-  if (meta.published) lines.push(`published: ${meta.published}`);
-  if (meta.description) lines.push(`description: ${meta.description}`);
-  if (meta.tags.length > 0) {
-    lines.push(`tags: [${meta.tags.map((t) => `"${esc(t)}"`).join(', ')}]`);
-  }
-  if (meta.category) lines.push(`category: "${esc(meta.category)}"`);
-  if (meta.subcategory) lines.push(`subcategory: "${esc(meta.subcategory)}"`);
-  lines.push(`pinned: ${meta.pinned}`);
-  lines.push(`encrypted: ${meta.encrypted}`);
-  lines.push('---', '');
+function parseTags(value: unknown): string[] {
+  if (isSeq(value)) return value.items.flatMap(item => parseTags(String(item)));
+  if (typeof value !== 'string') return [];
+  return value.split(/[,，、;；]|["'“”‘’]\s*["'“”‘’]/)
+    .map(tag => tag.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')).filter(Boolean);
+}
 
-  return lines.join('\n') + body.replace(/^\s+/, '');
+const aliases: Partial<Record<keyof FrontmatterMeta, string[]>> = {
+  published: ['date', 'created'],
+  description: ['summary'],
+  subcategory: ['sub_category', 'secondary_category'],
+};
+
+export function parseFrontmatter(content: string) {
+  const header = readHeader(content);
+  const meta: FrontmatterMeta = { ...EMPTY_FRONTMATTER, tags: [] };
+  if (!header) {
+    meta[source] = { content, meta: { ...meta, tags: [] } };
+    return { meta, body: content, hasPinned: false, hasEncrypted: false };
+  }
+  const { doc, raw } = header;
+  const value = (key: keyof FrontmatterMeta) =>
+    doc.get([key, ...(aliases[key] ?? [])].find((k) => doc.has(k)) ?? key);
+  for (const key of ['title', 'description', 'category', 'subcategory', 'published'] as const) {
+    meta[key] = String(value(key) ?? '');
+  }
+  for (const key of ['pinned', 'encrypted'] as const) {
+    meta[key] = String(value(key)).toLowerCase() === 'true';
+  }
+  meta.tags = parseTags(doc.get('tags'));
+  meta[source] = { content, meta: { ...meta, tags: [...meta.tags] } };
+  return {
+    meta, body: content.slice(raw.length), hasPinned: doc.has('pinned'), hasEncrypted: doc.has('encrypted'),
+  };
+}
+
+// 不重写未修改的头部。修改元数据时只更新对应键，保留扩展字段及原正文缩进。
+export function serializeFrontmatter(
+  meta: FrontmatterMeta,
+  body: string,
+  original: Original | undefined = meta[source],
+): string {
+  const header = readHeader(original?.content ?? '');
+  const doc = header?.doc ?? parseDocument('{}');
+  if (isMap(doc.contents)) doc.contents.flow = false;
+  let changed = false;
+  for (const key of Object.keys(EMPTY_FRONTMATTER) as (keyof FrontmatterMeta & string)[]) {
+    const next = meta[key];
+    if (original && JSON.stringify(next) === JSON.stringify(original.meta[key])) continue;
+    const names = [key, ...(aliases[key] ?? [])];
+    const target = names.find((name) => doc.has(name)) ?? key;
+    for (const name of names) if (name !== target) doc.delete(name);
+    if (next === '' || (Array.isArray(next) && !next.length)) doc.delete(target);
+    else doc.set(target, next);
+    changed = true;
+  }
+  if (!changed) return (header?.raw ?? '') + body;
+  return '---\n' + doc.toString({ lineWidth: 0 }) + '---\n' + body;
 }

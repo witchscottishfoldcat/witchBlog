@@ -11,7 +11,7 @@ import AppSidebarLeft from '@/components/AppSidebarLeft'
 import MarkdownContent from '@/components/MarkdownContent'
 import TableOfContents from '@/components/TableOfContents'
 import PostMetaIcons from '@/components/PostMetaIcons'
-import { getMdFileById, getArchiveById, getMdFileContent, convertMdFileToPost, convertArchiveToPost, parseMarkdownWithFrontmatter, getPublicMdFiles, getArchives, getPublicSiteConfig } from '@/lib/api'
+import { resolvePost, archiveSlug, getArchiveContent, getMdFileContent, convertMdFileToPost, convertArchiveToPost, parseMarkdownWithFrontmatter, getAllPublicMdFiles, getAllPublicArchives, getPublicSiteConfig } from '@/lib/api'
 import PostArticleExtras from '@/components/sidebar/PostArticleExtras'
 import { LeftSidebarFallback } from '@/components/layout/PageSidebarFallback'
 import { logger } from '@/lib/logger'
@@ -41,7 +41,7 @@ export async function generateStaticParams() {
   
   try {
     // 获取所有公开的 MD 文件
-    const mdFilesResponse = await getPublicMdFiles({ skip: 0, limit: 1000 })
+    const mdFilesResponse = await getAllPublicMdFiles()
     mdFilesResponse.files.filter((file) => !file.encrypted).forEach((file) => {
       locales.forEach((locale) => {
         params.push({ locale, slug: file.id.toString() })
@@ -49,10 +49,10 @@ export async function generateStaticParams() {
     })
     
     // 获取所有公开的归档文件
-    const archives = await getArchives({ skip: 0, limit: 1000, is_public: true })
+    const archives = await getAllPublicArchives()
     archives.filter((archive) => !archive.encrypted).forEach((archive) => {
       locales.forEach((locale) => {
-        params.push({ locale, slug: archive.id.toString() })
+        params.push({ locale, slug: archiveSlug(archive.id) })
       })
     })
     
@@ -74,26 +74,9 @@ export async function generateMetadata({
   params: Promise<{ locale: string; slug: string }>
 }): Promise<Metadata> {
   const { locale, slug } = await params
-  const fileId = parseInt(slug, 10)
-  
-  if (isNaN(fileId)) {
-    return {
-      title: 'Post Not Found',
-      description: 'The requested post could not be found.',
-      robots: { index: false, follow: false },
-    }
-  }
-
   try {
-    // 尝试获取文章信息
-    const mdFile = await getMdFileById(fileId)
-    let archive = null
-    
-    if (!mdFile) {
-      archive = await getArchiveById(fileId)
-    }
-    
-    if (!mdFile && !archive) {
+    const resolved = await resolvePost(slug)
+    if (!resolved) {
       return {
         title: 'Post Not Found',
         description: 'The requested post could not be found.',
@@ -101,6 +84,7 @@ export async function generateMetadata({
       }
     }
 
+    const { mdFile, archive, canonicalSlug } = resolved
     // 获取文章内容以提取 frontmatter
     let post
     let rawContent = ''
@@ -110,11 +94,7 @@ export async function generateMetadata({
         rawContent = await getMdFileContent(mdFile.id, true, false, mdFile.file_url)
         post = convertMdFileToPost(mdFile, locale)
       } else if (archive) {
-        if (archive.original_file_id) {
-          rawContent = await getMdFileContent(archive.original_file_id, true, false, archive.file_url)
-        } else if (archive.file_url) {
-          rawContent = await getMdFileContent(archive.file_url)
-        }
+        rawContent = await getArchiveContent(archive.id)
         post = convertArchiveToPost(archive, locale, rawContent)
       }
     } catch (error) {
@@ -132,7 +112,7 @@ export async function generateMetadata({
     const siteConfig = await getPublicSiteConfig()
     const siteName = siteConfig.site_name || 'WitchCatUI'
     const siteUrl = getSiteBaseUrl()
-    const canonical = `${siteUrl}/${locale}/posts/${slug}`
+    const canonical = `${siteUrl}/${locale}/posts/${canonicalSlug}`
     const shouldIndex = !post.isEncrypted
     
     // 生成描述：优先使用文章描述，否则截取内容前150字符
@@ -162,7 +142,7 @@ export async function generateMetadata({
       alternates: {
         canonical,
         languages: Object.fromEntries(
-          locales.map((item) => [item, `${siteUrl}/${item}/posts/${slug}`])
+          locales.map((item) => [item, `${siteUrl}/${item}/posts/${canonicalSlug}`])
         ),
       },
       robots: {
@@ -203,59 +183,13 @@ export default async function PostPage({
   const t = await getTranslations('common')
   const blogT = await getTranslations('blog')
   
-  // 尝试将 slug 转换为数字 ID
-  const fileId = parseInt(slug, 10)
-  if (isNaN(fileId)) {
-    notFound()
-  }
-
-  // 先尝试从 MdFile 获取，如果找不到，再尝试从 Archive 获取
-  const mdFile = await getMdFileById(fileId)
-  let archive = null
-  let fileUrl = ''
-  let isArchive = false
-
-  if (mdFile) {
-    fileUrl = mdFile.file_url
-  } else {
-    // 尝试从归档中获取
-    archive = await getArchiveById(fileId)
-    if (!archive) {
-      notFound()
-    }
-    isArchive = true
-    fileUrl = archive.file_url
-  }
-
-  // 获取文件内容
-  // 优先使用文件 ID 通过代理端点获取，如果代理服务失败（404/500）则自动回退到使用 OSS 地址
-  let rawContent = ''
-  try {
-    if (mdFile?.id) {
-      logger.log(`[PostPage] Fetching content for MD file ID: ${mdFile.id}`)
-      // 传入 file_url 作为回退地址
-      rawContent = await getMdFileContent(mdFile.id, true, false, mdFile.file_url)
-      logger.log(`[PostPage] Fetched content length: ${rawContent.length}`)
-    } else if (archive) {
-      // 对于归档文件，优先使用 original_file_id
-      if (archive.original_file_id) {
-        logger.log(`[PostPage] Fetching content for archive using original_file_id: ${archive.original_file_id}`)
-        // 传入 file_url 作为回退地址
-        rawContent = await getMdFileContent(archive.original_file_id, true, false, archive.file_url)
-        logger.log(`[PostPage] Fetched content length: ${rawContent.length}`)
-      } else if (fileUrl) {
-        // 如果没有 original_file_id，直接使用 file_url
-        logger.log(`[PostPage] Using file_url: ${fileUrl}`)
-        rawContent = await getMdFileContent(fileUrl)
-      }
-    } else if (fileUrl) {
-      logger.log(`[PostPage] Using file_url: ${fileUrl}`)
-      rawContent = await getMdFileContent(fileUrl)
-    }
-  } catch (error) {
-    logger.error(`[PostPage] Failed to fetch content:`, error)
-    rawContent = ''
-  }
+  const resolved = await resolvePost(slug)
+  if (!resolved) notFound()
+  const { mdFile, archive, canonicalSlug } = resolved
+  const isArchive = archive !== null
+  const rawContent = archive
+    ? await getArchiveContent(archive.id)
+    : await getMdFileContent(mdFile.id, true, false, mdFile.file_url)
 
   // 解析 frontmatter
   const { frontmatter, content: markdownContent } = parseMarkdownWithFrontmatter(rawContent)
@@ -294,7 +228,7 @@ export default async function PostPage({
   const readingTime = Math.ceil(wordCount / 200)
   const siteConfig = await getPublicSiteConfig()
   const siteUrl = getSiteBaseUrl()
-  const canonicalUrl = `${siteUrl}/${locale}/posts/${slug}`
+  const canonicalUrl = `${siteUrl}/${locale}/posts/${canonicalSlug}`
   const articleJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',

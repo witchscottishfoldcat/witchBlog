@@ -14,6 +14,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src",
+    "test": "node --test tests/posts.test.cjs",
     "lint:fix": "eslint src --fix",
     "verify-assets": "node scripts/verify-assets.js"
   },
@@ -34,7 +35,8 @@
     "react-markdown": "^10.1.0",
     "rehype-slug": "^6.0.0",
     "remark-breaks": "^4.0.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.5",

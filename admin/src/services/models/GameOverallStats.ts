@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { GameCategoryStats } from './GameCategoryStats';
 import type { GamePlatformStats } from './GamePlatformStats';
 import type { GameStatusStats } from './GameStatusStats';

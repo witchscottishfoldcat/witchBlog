@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { MusicPublicPlaylist } from './MusicPublicPlaylist';
 import type { MusicPublicStats } from './MusicPublicStats';
 import type { MusicPublicTrack } from './MusicPublicTrack';

@@ -75,8 +75,11 @@ export interface PromptModalProps {
   onCancel: () => void;
 }
 
-export function PromptModal({
-  isOpen,
+export function PromptModal(props: PromptModalProps) {
+  return props.isOpen ? <PromptContent key={props.defaultValue} {...props} /> : null;
+}
+
+function PromptContent({
   title = '请输入',
   message,
   placeholder = '',
@@ -90,13 +93,9 @@ export function PromptModal({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setVal(defaultValue);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [isOpen, defaultValue]);
-
-  if (!isOpen) return null;
+    const timer = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

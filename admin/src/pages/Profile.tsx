@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, Loader2 } from 'lucide-react';
@@ -32,11 +33,11 @@ export default function Profile() {
         full_name: userData.full_name || '',
         is_active: userData.is_active ?? true,
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error('加载用户信息失败:', err);
-      if (err?.response?.status === 500) {
+      if (requestError(err).status === 500) {
         setError('服务器错误，无法加载用户信息。请稍后重试。');
-      } else if (err?.response?.status !== 401) {
+      } else if (requestError(err).status !== 401) {
         setError('加载用户信息失败，请刷新页面重试。');
       }
     } finally {
@@ -56,9 +57,9 @@ export default function Profile() {
       };
       await Service.updateUserMeApiV1UsersMePut(updateData);
       loadUser();
-    } catch (err: any) {
+    } catch (err) {
       console.error('更新失败:', err);
-      setError(err?.body?.detail || err?.message || '更新失败');
+      setError(requestError(err).message || '更新失败');
     } finally {
       setSaving(false);
     }

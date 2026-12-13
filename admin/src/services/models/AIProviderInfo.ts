@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { AIModelInfo } from './AIModelInfo';
 import type { AIProvider } from './AIProvider';
 /**

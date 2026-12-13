@@ -90,7 +90,7 @@ class AnimeWatchlistService:
                 )
 
             # 分页
-            return query.offset(skip).limit(limit).all()
+            return query.order_by(AnimeWatchlist.id).offset(skip).limit(limit).all()
         except Exception as e:
             logger.error(f"获取追番追剧列表失败: {e}")
             raise e
@@ -510,130 +510,63 @@ class AnimeWatchlistService:
             "cover_url": item.cover_image_url,
         }
 
-    def batch_update_anime_metadata(self, limit: int = 50) -> dict:
-        """批量更新动漫元数据
-
-        为所有有URL但缺少详细信息的追番项目提取元数据
-
-        Args:
-            limit: 批量处理的数量限制，默认为50
-
-        Returns:
-            dict: 包含处理结果的字典
-        """
-        try:
-            # 获取所有有URL但缺少详细信息的追番项目，按创建时间降序排序
-            query = (
-                self.db.query(AnimeWatchlist)
-                .filter(AnimeWatchlist.url.isnot(None) & (AnimeWatchlist.url != ""))
-                .order_by(AnimeWatchlist.created_at.desc())
+    def batch_update_anime_metadata(
+        self,
+        limit: int = 50,
+        ids: Optional[List[int]] = None,
+        covers_only: bool = False,
+    ) -> dict:
+        """显式选择时只处理所选条目，并分别记录每条结果。"""
+        query = self.db.query(AnimeWatchlist)
+        if ids is not None:
+            targets = list(dict.fromkeys(ids))
+        else:
+            items = (
+                query.filter(AnimeWatchlist.url.isnot(None), AnimeWatchlist.url != "")
+                .order_by(AnimeWatchlist.created_at.desc(), AnimeWatchlist.id.desc())
                 .limit(limit)
+                .all()
             )
+            targets = [item.id for item in items]
 
-            items = query.all()
-            total_count = len(items)
-            success_count = 0
-            failed_count = 0
-            results = []
+        results = []
+        for item_id in targets:
+            try:
+                entry = self._refresh_item(item_id, covers_only)
+            except Exception:
+                self.db.rollback()
+                logger.exception("更新追番项目 %s 失败", item_id)
+                entry = {"id": item_id, "status": "failed", "message": "更新失败"}
+            results.append(entry)
 
-            logger.info(f"开始批量更新动漫元数据，共 {total_count} 个项目")
+        return {
+            "total": len(results),
+            "success": sum(r["status"] == "success" for r in results),
+            "failed": sum(r["status"] == "failed" for r in results),
+            "skipped": sum(r["status"] == "skipped" for r in results),
+            "results": results,
+        }
 
-            for item in items:
-                try:
-                    # 从URL提取元数据
-                    if item.url:
-                        try:
-                            metadata = (
-                                self.minio_service.extract_metadata_from_bilibili_url(
-                                    item.url
-                                )
-                            )
-                            updated_fields = self._apply_metadata_to_item(
-                                item, metadata
-                            )
+    def _refresh_item(self, item_id: int, covers_only: bool) -> dict:
+        item = self.get_anime_watchlist(item_id)
+        if item is None or not item.url:
+            return {"id": item_id, "status": "skipped", "message": "条目不存在或缺少地址"}
 
-                            # 提交更改
-                            if updated_fields:
-                                self.db.commit()
+        metadata = self.minio_service.extract_metadata_from_bilibili_url(item.url)
+        if not metadata or metadata.get("error"):
+            return {"id": item_id, "status": "failed", "message": "未获取到元数据"}
+        if covers_only:
+            image = metadata.get("image_url")
+            if not image:
+                return {"id": item_id, "status": "skipped", "message": "没有封面"}
+            metadata = {"image_url": image}
 
-                                results.append(
-                                    {
-                                        "id": item.id,
-                                        "title": item.title,
-                                        "status": "success",
-                                        "message": f"成功更新{', '.join(updated_fields)}",
-                                    }
-                                )
-                                success_count += 1
-                                logger.info(
-                                    f"成功更新动漫元数据: {item.title} - "
-                                    f"{', '.join(updated_fields)}"
-                                )
-                            else:
-                                results.append(
-                                    {
-                                        "id": item.id,
-                                        "title": item.title,
-                                        "status": "skipped",
-                                        "message": "无需更新",
-                                    }
-                                )
-                                success_count += 1
-
-                        except Exception as extract_error:
-                            logger.error(
-                                f"从URL提取元数据失败: {item.title}, 错误: {extract_error}"
-                            )
-                            results.append(
-                                {
-                                    "id": item.id,
-                                    "title": item.title,
-                                    "status": "failed",
-                                    "message": f"从URL提取元数据失败: {str(extract_error)}",
-                                }
-                            )
-                            failed_count += 1
-                    else:
-                        results.append(
-                            {
-                                "id": item.id,
-                                "title": item.title,
-                                "status": "skipped",
-                                "message": "没有可用的URL",
-                            }
-                        )
-                        failed_count += 1
-
-                except Exception as item_error:
-                    logger.error(f"更新动漫元数据失败: {item.title}, 错误: {item_error}")
-                    results.append(
-                        {
-                            "id": item.id,
-                            "title": item.title,
-                            "status": "failed",
-                            "message": str(item_error),
-                        }
-                    )
-                    failed_count += 1
-
-            logger.info(f"批量更新完成: 成功 {success_count} 个，失败 {failed_count} 个")
-
-            return {
-                "total": total_count,
-                "success": success_count,
-                "failed": failed_count,
-                "results": results,
-            }
-
-        except Exception as e:
-            logger.error(f"批量更新动漫元数据失败: {e}")
-            return {
-                "total": 0,
-                "success": 0,
-                "failed": 0,
-                "results": [],
-                "error": str(e),
-            }
+        fields = self._apply_metadata_to_item(item, metadata)
+        result = {"id": item_id, "title": item.title}
+        if fields:
+            self.db.commit()
+            return {**result, "status": "success", "message": "已更新" + "、".join(fields)}
+        return {**result, "status": "skipped", "message": "无需更新"}
 
 
 # 创建服务实例函数

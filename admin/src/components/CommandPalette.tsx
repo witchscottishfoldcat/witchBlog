@@ -45,19 +45,20 @@ interface CommandPaletteProps {
   isSuperuser: boolean;
 }
 
-export default function CommandPalette({ isOpen, onClose, isSuperuser }: CommandPaletteProps) {
+export default function CommandPalette(props: CommandPaletteProps) {
+  return props.isOpen ? <OpenPalette {...props} /> : null;
+}
+
+function OpenPalette({ onClose, isSuperuser }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [isOpen]);
+    const timer = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, []);
 
   const runAndClose = (fn: () => void) => {
     fn();
@@ -259,7 +260,6 @@ export default function CommandPalette({ isOpen, onClose, isSuperuser }: Command
     }
   };
 
-  if (!isOpen) return null;
 
   return (
     <div className="cmd-palette-backdrop" onClick={onClose}>

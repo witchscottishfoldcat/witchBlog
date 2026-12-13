@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { getTranslations } from 'next-intl/server'
-import { getArchives, convertArchiveToPost } from '@/lib/api'
+import { getAllPublicArchives, convertArchiveToPost } from '@/lib/api'
 import { SidebarCard } from '@/components/Sidebar'
 import { NAV_ROUTES } from '@/constants'
 import { sidebarLinkClass } from './styles'
@@ -11,7 +11,7 @@ interface ArchiveYearNavProps {
 
 export default async function ArchiveYearNav({ locale }: ArchiveYearNavProps) {
   const t = await getTranslations('sidebar')
-  const archives = await getArchives({})
+  const archives = await getAllPublicArchives()
   const yearCounts = new Map<number, number>()
 
   for (const archive of archives) {

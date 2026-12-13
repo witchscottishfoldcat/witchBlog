@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class MDFileBase(BaseModel):
@@ -42,6 +42,20 @@ class MDFileUpdate(BaseModel):
     pinned: Optional[bool] = Field(None, description="是否置顶")
     encrypted: Optional[bool] = Field(None, description="是否加密")
     author: Optional[str] = Field(None, description="作者")
+
+    @field_validator("title")
+    @classmethod
+    def validate_update_title(cls, value: Optional[str]) -> str:
+        if not value or not value.strip() or len(value) > 200:
+            raise ValueError("文章标题必须为 1 至 200 个字符")
+        return value
+
+    @field_validator("is_public")
+    @classmethod
+    def validate_visibility(cls, value: Optional[bool]) -> bool:
+        if value is None:
+            raise ValueError("公开状态不能为空")
+        return value
 
 
 class MDFile(MDFileBase):

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { sponsorsApi, type SponsorCreate } from '../services/sponsorsApi';
@@ -38,13 +38,7 @@ export default function SponsorEdit() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadSponsor();
-    }
-  }, [id, isEdit]);
-
-  const loadSponsor = async () => {
+  const loadSponsor = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -65,7 +59,13 @@ export default function SponsorEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadSponsor();
+    }
+  }, [loadSponsor, id, isEdit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

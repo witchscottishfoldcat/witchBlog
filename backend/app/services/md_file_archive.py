@@ -12,6 +12,7 @@ from app.models.md_file_archive import MDFileArchive
 from app.services.md_metadata_parser import MDMetadataParser
 from app.services.md_metadata_service import MDMetadataService
 from app.services.minio_service import minio_service as _minio_singleton
+from app.services.storage_cleanup import discard_object
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +217,7 @@ class MDFileArchiveService:
 
         # 分页
         archives = (
-            query.order_by(desc(MDFileArchive.archive_date))
+            query.order_by(desc(MDFileArchive.archive_date), desc(MDFileArchive.id))
             .offset(skip)
             .limit(limit)
             .all()
@@ -253,18 +254,16 @@ class MDFileArchiveService:
         self, db: Session, archive_id: int, user_id: int, is_superuser: bool = False
     ) -> bool:
         """删除归档文件"""
-        archive = self.get_archive(db, archive_id)
+        archive = self.get_archive(db, archive_id, refresh_url=False)
 
         # 检查权限：非所有者且非超级管理员无权删除
         if archive.owner_id != user_id and not is_superuser:
             raise BadRequestException("无权删除此归档文件")
 
-        # 从归档位置删除文件
-        self.minio_service.delete_file(archive.archive_object_name)
-
-        # 从数据库删除记录
+        object_name = archive.archive_object_name
         db.delete(archive)
         db.commit()
+        discard_object(self.minio_service, object_name)
 
         return True
 

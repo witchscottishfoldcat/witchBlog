@@ -25,7 +25,7 @@ export default function AboutFiles() {
   const loadFiles = async () => {
     setLoading(true);
     try {
-      const response: any = await Service.getAboutFilesApiV1AboutGet();
+      const response = await Service.getAboutFilesApiV1AboutGet();
       setFiles(Array.isArray(response) ? response : []);
     } catch (error) {
       console.error('加载About文件失败:', error);

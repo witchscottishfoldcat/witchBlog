@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import { ToastContext } from './useToast';
+import React, { useMemo, useState, useCallback } from 'react';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import './Toast.css';
 
@@ -11,16 +12,6 @@ export interface ToastItem {
   duration?: number;
   exiting?: boolean;
 }
-
-interface ToastContextValue {
-  showToast: (message: string, type?: ToastType, duration?: number) => void;
-  success: (message: string) => void;
-  error: (message: string) => void;
-  warning: (message: string) => void;
-  info: (message: string) => void;
-}
-
-const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -55,8 +46,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const warning = useCallback((msg: string) => showToast(msg, 'warning'), [showToast]);
   const info = useCallback((msg: string) => showToast(msg, 'info'), [showToast]);
 
+  const value = useMemo(() => ({ showToast, success, error, warning, info }),
+    [showToast, success, error, warning, info]);
+
   return (
-    <ToastContext.Provider value={{ showToast, success, error, warning, info }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div className="toast-container" role="region" aria-label="通知提示">
         {toasts.map((toast) => (
@@ -84,12 +78,4 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       </div>
     </ToastContext.Provider>
   );
-}
-
-export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    throw new Error('useToast must be used within a ToastProvider');
-  }
-  return ctx;
 }

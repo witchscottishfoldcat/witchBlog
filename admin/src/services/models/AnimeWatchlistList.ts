@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { AnimeWatchlist } from './AnimeWatchlist';
 /**
  * 追番追剧列表响应模型

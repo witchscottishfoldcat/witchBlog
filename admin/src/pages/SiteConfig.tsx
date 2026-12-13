@@ -1,10 +1,11 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useState, useRef } from 'react';
 import { Pencil, Save, X, Upload, ExternalLink, Calendar, Check, Loader2, Settings, Plus } from 'lucide-react';
 import { Service } from '../services';
 import type { SiteConfig } from '../services/models/SiteConfig';
 import type { SiteConfigUpdate } from '../services/models/SiteConfigUpdate';
 import { revalidateSiteConfig } from '../utils/cache';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/useToast';
 import './SiteConfig.css';
 
 // 后端 create 接口仅 site_name 必填，其余字段可选
@@ -67,9 +68,9 @@ export default function SiteConfig() {
         profile_image: response.profile_image || '',
         is_active: response.is_active ?? true,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('加载配置失败:', error);
-      if (error?.response?.status === 404 || error?.status === 404) {
+      if (requestError(error).status === 404) {
         setNoConfig(true);
       } else {
         setLoadFailed(true);
@@ -104,9 +105,9 @@ export default function SiteConfig() {
         console.error('清除缓存失败（不影响主要功能）:', err);
       });
       await loadConfig();
-    } catch (error: any) {
+    } catch (error) {
       console.error('创建配置失败:', error);
-      const detail = error?.response?.data?.detail || error?.body?.detail;
+      const detail = requestError(error).detail;
       toast.error(typeof detail === 'string' ? detail : '创建配置失败');
     } finally {
       setCreating(false);
@@ -218,7 +219,9 @@ export default function SiteConfig() {
       let iconUrl: string | null = null;
       if (response && typeof response === 'object') {
         // 检查响应中是否有 URL 字段
-        iconUrl = (response as any).url || (response as any).site_icon || (response as any).icon_url || null;
+        const data: Record<string, unknown> = { ...response };
+        iconUrl = ['url', 'site_icon', 'icon_url'].map(key => data[key])
+          .find((url): url is string => typeof url === 'string' && url.length > 0) ?? null;
       }
 
       if (iconUrl) {
@@ -299,7 +302,9 @@ export default function SiteConfig() {
       let profileUrl: string | null = null;
       if (response && typeof response === 'object') {
         // 检查响应中是否有 URL 字段
-        profileUrl = (response as any).url || (response as any).profile_image || (response as any).profile_url || null;
+        const data: Record<string, unknown> = { ...response };
+        profileUrl = ['url', 'profile_image', 'profile_url'].map(key => data[key])
+          .find((url): url is string => typeof url === 'string' && url.length > 0) ?? null;
       }
 
       if (profileUrl) {

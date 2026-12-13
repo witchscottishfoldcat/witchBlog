@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import {
   Plus,
   Music2,
@@ -16,7 +17,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { musicApi, type MusicLibrary, type MusicTrack, type PlayerResponse } from '../services/musicApi';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/useToast';
 import { ConfirmModal } from '../components/Modal';
 import { sanitizeIframeEmbed } from '../utils/sanitize';
 import './Music.css';
@@ -56,27 +57,21 @@ export default function Music() {
     loadLibraries();
   }, []);
 
-  useEffect(() => {
-    if (selectedLibrary) {
-      loadTracks(selectedLibrary.id);
-    }
-  }, [selectedLibrary]);
-
   const loadLibraries = async () => {
     setLoading(true);
     setError('');
     try {
       const data = await musicApi.getLibraries();
       setLibraries(Array.isArray(data) ? data : []);
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || e?.message || '加载歌单列表失败');
+    } catch (e) {
+      setError(requestError(e).message || '加载歌单列表失败');
       setLibraries([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const loadTracks = async (libId: number) => {
+  const loadTracks = useCallback(async (libId: number) => {
     setTracksLoading(true);
     try {
       const lib = await musicApi.getLibrary(libId);
@@ -88,7 +83,13 @@ export default function Music() {
     } finally {
       setTracksLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    if (selectedLibrary) {
+      loadTracks(selectedLibrary.id);
+    }
+  }, [loadTracks, selectedLibrary]);
 
   const handleImport = async () => {
     if (!importForm.netease_playlist_id.trim()) {
@@ -108,8 +109,8 @@ export default function Music() {
       setImportForm({ netease_playlist_id: '', title: '', description: '', tags: '', is_public: true });
       toast.success('歌单导入成功');
       loadLibraries();
-    } catch (e: any) {
-      const msg = e?.response?.data?.detail || e?.message || '导入失败';
+    } catch (e) {
+      const msg = requestError(e).message || '导入失败';
       toast.error(typeof msg === 'object' ? JSON.stringify(msg) : msg);
     } finally {
       setImportLoading(false);
@@ -124,8 +125,8 @@ export default function Music() {
       if (selectedLibrary?.id === id) {
         loadTracks(id);
       }
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail || e?.message || '同步失败');
+    } catch (e) {
+      toast.error(requestError(e).message || '同步失败');
     }
   };
 
@@ -138,8 +139,8 @@ export default function Music() {
         setSelectedLibrary(null);
       }
       loadLibraries();
-    } catch (e: any) {
-      toast.error(e?.response?.data?.detail || e?.message || '删除失败');
+    } catch (e) {
+      toast.error(requestError(e).message || '删除失败');
     } finally {
       setDeleteTargetId(null);
     }
@@ -154,7 +155,7 @@ export default function Music() {
       const res = (await musicApi.getTrackPlayer(track.id)) as PlayerResponse;
       setPlayingTrack({ id: track.id, title: track.title, iframe: res?.iframe_code });
       musicApi.recordPlay(track.id).catch(() => {});
-    } catch (_) {
+    } catch {
       toast.error('获取播放器失败');
     }
   };

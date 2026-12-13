@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Calendar, Globe, Lock, BookOpen, Trash2, Pencil, Loader2 } from 'lucide-react';
 import { Service } from '../services';
 import type { DiaryResponse } from '../services/models/DiaryResponse';
 import type { DiaryListResponse } from '../services/models/DiaryListResponse';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/useToast';
 import { ConfirmModal } from '../components/Modal';
 import './Diaries.css';
 
@@ -89,11 +90,7 @@ export default function Diaries() {
   const toast = useToast();
   const limit = 20;
 
-  useEffect(() => {
-    loadDiaries();
-  }, [page]);
-
-  const loadDiaries = async () => {
+  const loadDiaries = useCallback(async () => {
     setLoading(true);
     try {
       const skip = (page - 1) * limit;
@@ -110,15 +107,19 @@ export default function Diaries() {
         setDiaries([]);
         setTotal(0);
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('加载日记失败:', error);
       setDiaries([]);
       setTotal(0);
-      toast.error(`加载日记失败: ${error?.message || '未知错误'}`);
+      toast.error(`加载日记失败: ${requestError(error).message || '未知错误'}`);
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, toast]);
+
+  useEffect(() => {
+    loadDiaries();
+  }, [loadDiaries]);
 
   const confirmDelete = async () => {
     if (!deleteTargetId) return;

@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { login } from '../utils/auth';
@@ -31,7 +32,7 @@ export default function LoginForm() {
 
       await login({ username, password }, rememberMe);
       navigate('/dashboard');
-    } catch (err: any) {
+    } catch (err) {
       console.error('登录错误:', err);
       setError(resolveErrorMessage(err));
     } finally {
@@ -106,89 +107,19 @@ export default function LoginForm() {
 }
 
 /* 错误信息解析 - 从原文件抽离，降低主函数圈复杂度 */
-function resolveErrorMessage(err: any): string {
-  let message = '登录失败，请检查用户名和密码';
-
-  if (err?.code === 'ERR_NETWORK' || err?.message === 'Network Error') {
-    if (err?.message?.includes('CORS') || err?.request?.status === 0) {
-      message = '跨域请求被阻止，请检查开发代理或服务器 CORS 配置';
-    } else {
-      message = '网络连接失败，请检查网络或服务器状态';
-    }
-  } else if (err?.code === 'ERR_CANCELED') {
-    message = '请求已取消';
-  } else if (err?.code === 'ECONNABORTED') {
-    message = '请求超时，请稍后重试';
-  } else if (err?.name === 'ApiError' || err?.body) {
-    message = resolveApiError(err);
-  } else if (err?.response) {
-    message = resolveAxiosError(err);
-  } else if (err?.body?.detail) {
-    message = resolveDetail(err.body.detail);
-  } else if (err?.message) {
-    message = err.message;
-  } else if (typeof err === 'string') {
-    message = err;
+function resolveErrorMessage(value: unknown): string {
+  const { code, status, request, message, detail } = requestError(value);
+  if (code === 'ERR_NETWORK' || message === 'Network Error') {
+    return message.includes('CORS') || request.status === 0
+      ? '跨域请求被阻止，请检查开发代理或服务器 CORS 配置'
+      : '网络连接失败，请检查网络或服务器状态';
   }
-
-  return message;
-}
-
-function resolveApiError(err: any): string {
-  const status = err.status;
-  const detail = err.body?.detail || err.body;
-
-  if (status === 401) return '用户名或密码错误';
-  if (status === 403) return '没有权限执行此操作';
-  if (status >= 500) return '服务器错误，请稍后重试';
-
-  if (status === 400 || status === 422) {
-    return resolveDetail(detail) || '请求参数错误，请检查输入';
-  }
-
-  if (typeof detail === 'string') return detail;
-  return `请求失败 (${status})`;
-}
-
-function resolveAxiosError(err: any): string {
-  const status = err.response.status;
-  const detail = err.response.data?.detail || err.response.data;
-
+  if (code === 'ERR_CANCELED') return '请求已取消';
+  if (code === 'ECONNABORTED') return '请求超时，请稍后重试';
   if (status === 401) return '用户名或密码错误';
   if (status === 403) return '没有权限执行此操作';
   if (status === 409) return '用户名或邮箱已存在';
-  if (status >= 500) return '服务器错误，请稍后重试';
-  if (status === 400 || status === 422) {
-    return resolveDetail(detail) || '请求参数错误';
-  }
-
-  return typeof detail === 'string' ? detail : `请求失败 (${status})`;
-}
-
-function resolveDetail(detail: any): string {
-  if (!detail) return '';
-  if (typeof detail === 'string') return detail;
-
-  if (Array.isArray(detail)) {
-    return detail.map((d: any) => {
-      if (typeof d === 'string') return d;
-      if (d?.msg) {
-        const field = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : '';
-        return field ? `${field}: ${d.msg}` : d.msg;
-      }
-      if (d?.message) return d.message;
-      return JSON.stringify(d);
-    }).join('; ');
-  }
-
-  if (typeof detail === 'object') {
-    return Object.entries(detail)
-      .map(([key, value]: [string, any]) => {
-        if (Array.isArray(value)) return `${key}: ${value.join(', ')}`;
-        return `${key}: ${value}`;
-      })
-      .join(', ');
-  }
-
-  return '';
+  if (status && status >= 500) return '服务器错误，请稍后重试';
+  if (status === 400 || status === 422) return detail || '请求参数错误，请检查输入';
+  return message || '登录失败，请检查用户名和密码';
 }

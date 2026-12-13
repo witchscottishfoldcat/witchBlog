@@ -1,3 +1,4 @@
+import { requestError } from '../utils/requestError';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Images, Upload, Trash2, Star, Pencil, Loader2, X, Save, Camera } from 'lucide-react';
@@ -40,9 +41,9 @@ export default function AlbumPhotos() {
       const data = await Service.getAlbumApiV1AlbumsAlbumIdGet(albumId);
       setAlbum(data);
       setPhotos(data.photos ?? []);
-    } catch (error: any) {
+    } catch (error) {
       console.error('加载相册失败:', error);
-      alert(`加载相册失败: ${error?.body?.detail || error?.message || '未知错误'}`);
+      alert(`加载相册失败: ${requestError(error).message || '未知错误'}`);
     } finally {
       setLoading(false);
     }
@@ -65,7 +66,7 @@ export default function AlbumPhotos() {
           is_cover: false,
         });
         okCount += 1;
-      } catch (error: any) {
+      } catch (error) {
         console.error(`上传照片失败: ${file.name}`, error);
         failCount += 1;
       }
@@ -130,9 +131,9 @@ export default function AlbumPhotos() {
       await Service.updatePhotoApiV1AlbumsPhotosPhotoIdPut(editingPhoto.id, updateData);
       setEditingPhoto(null);
       loadAlbum();
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存照片信息失败:', error);
-      alert(error?.body?.detail || error?.message || '保存照片信息失败');
+      alert(requestError(error).message || '保存照片信息失败');
     } finally {
       setSavingPhoto(false);
     }

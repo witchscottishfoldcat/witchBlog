@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, BarChart3, FolderOpen, Bookmark, Pencil, Trash2, ChevronDown, Globe, Loader2 } from 'lucide-react';
 import { Service } from '../services';
@@ -9,7 +10,6 @@ import './ResourceLinks.css';
 
 export default function ResourceLinks() {
   const [links, setLinks] = useState<ResourceLink[]>([]);
-  const [_allLinks, setAllLinks] = useState<ResourceLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -21,13 +21,7 @@ export default function ResourceLinks() {
   const [isActive] = useState<boolean | null>(true);
   const limit = 20;
 
-  useEffect(() => {
-    loadLinks();
-    loadCategories();
-    loadTags();
-  }, [page, selectedCategory, selectedTags, isActive]);
-
-  const loadLinks = async () => {
+  const loadLinks = useCallback(async () => {
     setLoading(true);
     try {
       // 使用 GET /api/v1/resource-links/ API，它返回数组
@@ -41,23 +35,27 @@ export default function ResourceLinks() {
       );
 
       const allLinksData = Array.isArray(response) ? response : [];
-      setAllLinks(allLinksData);
       setTotal(allLinksData.length);
 
       // 前端分页
       const skip = (page - 1) * limit;
       const paginatedLinks = allLinksData.slice(skip, skip + limit);
       setLinks(paginatedLinks);
-    } catch (error: any) {
+    } catch (error) {
       console.error('加载资源链接失败:', error);
-      alert(`加载资源链接失败: ${error?.message || error?.body?.detail || '未知错误'}`);
+      alert(`加载资源链接失败: ${requestError(error).message || '未知错误'}`);
       setLinks([]);
-      setAllLinks([]);
       setTotal(0);
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, selectedCategory, selectedTags, isActive]);
+
+  useEffect(() => {
+    loadLinks();
+    loadCategories();
+    loadTags();
+  }, [loadLinks]);
 
   const loadCategories = async () => {
     try {

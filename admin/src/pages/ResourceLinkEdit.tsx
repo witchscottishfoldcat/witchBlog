@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Service } from '../services';
@@ -21,13 +22,7 @@ export default function ResourceLinkEdit() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadLink();
-    }
-  }, [id, isEdit]);
-
-  const loadLink = async () => {
+  const loadLink = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -45,7 +40,13 @@ export default function ResourceLinkEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadLink();
+    }
+  }, [loadLink, id, isEdit]);
 
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -74,9 +75,9 @@ export default function ResourceLinkEdit() {
         await Service.createResourceLinkApiV1ResourceLinksPost(createData);
       }
       navigate('/resource-links');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }

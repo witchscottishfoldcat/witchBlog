@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, Plus, X } from 'lucide-react';
 import { Service } from '../services';
@@ -27,13 +28,7 @@ export default function TimelineEdit() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadTimeline();
-    }
-  }, [id, isEdit]);
-
-  const loadTimeline = async () => {
+  const loadTimeline = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -57,7 +52,13 @@ export default function TimelineEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadTimeline();
+    }
+  }, [loadTimeline, id, isEdit]);
 
   const handleAddTag = () => {
     if (formData.tagInput.trim()) {
@@ -127,14 +128,9 @@ export default function TimelineEdit() {
         await Service.createTimelineApiV1TimelinesPost(createData);
       }
       navigate('/timelines');
-    } catch (err: any) {
+    } catch (err) {
       console.error('保存失败:', err);
-      const detail = err?.body?.detail;
-      let msg = '保存失败';
-      if (typeof detail === 'string') msg = detail;
-      else if (Array.isArray(detail) && detail.length > 0) {
-        msg = detail.map((d: { loc?: string[]; msg?: string }) => `${(d.loc || []).join('.')}: ${d.msg || ''}`).join('； ');
-      } else if (err?.message) msg = err.message;
+      const msg = requestError(err).message || '保存失败';
       setError(msg);
     } finally {
       setSaving(false);

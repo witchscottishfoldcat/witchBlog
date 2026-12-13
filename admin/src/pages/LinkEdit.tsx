@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Upload, Loader2 } from 'lucide-react';
 import { Service } from '../services';
@@ -16,7 +17,7 @@ export default function LinkEdit() {
     url: '',
     description: '',
     image_url: '',
-    image_type: '',
+    image_type: 'external',
     tags: '',
     category: '',
     is_active: true,
@@ -27,13 +28,7 @@ export default function LinkEdit() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadLink();
-    }
-  }, [id, isEdit]);
-
-  const loadLink = async () => {
+  const loadLink = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -43,7 +38,7 @@ export default function LinkEdit() {
         url: link.url || '',
         description: link.description || '',
         image_url: link.image_url || '',
-        image_type: link.image_type || '',
+        image_type: link.image_type === 'minio' ? 'minio' : 'external',
         tags: link.tags || '',
         category: link.category || '',
         is_active: link.is_active ?? true,
@@ -55,7 +50,13 @@ export default function LinkEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadLink();
+    }
+  }, [loadLink, id, isEdit]);
 
   const handleImageUpload = async () => {
     if (!imageUploadRef.current?.files?.[0]) {
@@ -105,18 +106,20 @@ export default function LinkEdit() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || saving || uploadingImage) return;
     setError('');
     setSaving(true);
 
     try {
       if (isEdit && id) {
-        const updateData: LinkUpdate = {
+        const updateData: LinkUpdate & Pick<LinkCreate, 'image_type'> = {
+          image_type: formData.image_type,
           name: formData.name || null,
           url: formData.url || null,
           description: formData.description || null,
           image_url: formData.image_url || null,
           tags: formData.tags || null,
-          category: formData.category || null,
+          category: formData.category.trim() || 'friend',
           is_active: formData.is_active,
           sort_order: formData.sort_order,
         };
@@ -127,18 +130,18 @@ export default function LinkEdit() {
           url: formData.url,
           description: formData.description || null,
           image_url: formData.image_url || null,
-          image_type: formData.image_type || null,
+          image_type: formData.image_type,
           tags: formData.tags || null,
-          category: formData.category || undefined,
+          category: formData.category.trim() || 'friend',
           is_active: formData.is_active,
           sort_order: formData.sort_order,
         };
         await Service.createLinkApiV1LinksPost(createData);
       }
       navigate('/links');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }
@@ -235,10 +238,10 @@ export default function LinkEdit() {
               <div className="wc-input-group">
                 <input
                   id="image_url"
-                  type="url"
+                  type={formData.image_type === 'minio' ? 'text' : 'url'}
                   className="wc-input"
                   value={formData.image_url}
-                  onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, image_url: e.target.value, image_type: 'external' })}
                   placeholder="https://example.com/image.png"
                 />
                 <input
@@ -261,7 +264,7 @@ export default function LinkEdit() {
                 <div className="link-edit-preview">
                   {/* 外链图可能被防盗链拦截或受访问者代理影响，预览统一走后端图片代理 */}
                   <img
-                    src={`/api/proxy-image?url=${encodeURIComponent(formData.image_url)}`}
+                    src={formData.image_url.startsWith('/') ? formData.image_url : `/api/proxy-image?url=${encodeURIComponent(formData.image_url)}`}
                     alt="预览"
                   />
                 </div>
@@ -269,14 +272,12 @@ export default function LinkEdit() {
             </div>
 
             <div className="wc-field">
-              <label htmlFor="image_type" className="wc-label">图片类型</label>
+              <label htmlFor="image_type" className="wc-label">图片来源</label>
               <input
                 id="image_type"
-                type="text"
                 className="wc-input"
-                value={formData.image_type}
-                onChange={(e) => setFormData({ ...formData, image_type: e.target.value })}
-                placeholder="例如: png, jpg"
+                readOnly
+                value={formData.image_type === 'minio' ? '对象存储' : '外部链接'}
               />
             </div>
 
@@ -304,7 +305,7 @@ export default function LinkEdit() {
             </div>
 
             <div className="wc-form-actions wc-field-span">
-              <button type="submit" className="wc-btn wc-btn-primary" disabled={saving}>
+              <button type="submit" className="wc-btn wc-btn-primary" disabled={saving || uploadingImage || loading}>
                 {saving ? '保存中...' : '保存'}
               </button>
               <button

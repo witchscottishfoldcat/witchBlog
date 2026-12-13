@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { requestError } from '../utils/requestError';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { Loader2, Plus, X, FolderOpen, Monitor, Tag } from 'lucide-react';
 import { Service } from '../services';
@@ -30,17 +31,11 @@ export default function SkillEdit() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isEdit && id) {
-      loadSkill();
-    }
-  }, [id, isEdit]);
-
-  const loadSkill = async () => {
+  const loadSkill = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
-      const skill: any = await Service.readSkillApiV1SkillsSkillIdGet(Number(id), true);
+      const skill = await Service.readSkillApiV1SkillsSkillIdGet(Number(id), true);
       setFormData({
         name: skill.name || '',
         category: skill.category || '',
@@ -60,7 +55,13 @@ export default function SkillEdit() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadSkill();
+    }
+  }, [loadSkill, id, isEdit]);
 
   const loadPeriods = async () => {
     if (!id) return;
@@ -115,16 +116,9 @@ export default function SkillEdit() {
       setPeriodForm({ start_date: '', end_date: '', notes: '' });
       setShowPeriodForm(false);
       loadPeriods();
-    } catch (err: any) {
-      console.error('添加时间段失败:', err, err?.body);
-      const body = err?.body;
-      const detail = body?.detail ?? body;
-      let msg = '添加时间段失败';
-      if (typeof detail === 'string') msg = detail;
-      else if (Array.isArray(detail) && detail.length > 0) {
-        msg = detail.map((d: { loc?: string[]; msg?: string }) => `${(d.loc || []).join('.')}: ${d.msg || ''}`).join('； ');
-      } else if (body && typeof body === 'object') msg = JSON.stringify(body);
-      else if (err?.message) msg = err.message;
+    } catch (err) {
+      console.error('添加时间段失败:', err);
+      const msg = requestError(err).message || '添加时间段失败';
       alert(msg);
     }
   };
@@ -144,14 +138,9 @@ export default function SkillEdit() {
       setEditingPeriodId(null);
       setShowPeriodForm(false);
       loadPeriods();
-    } catch (err: any) {
+    } catch (err) {
       console.error('更新时间段失败:', err);
-      const detail = err?.body?.detail;
-      let msg = '更新时间段失败';
-      if (typeof detail === 'string') msg = detail;
-      else if (Array.isArray(detail) && detail.length > 0) {
-        msg = detail.map((d: { loc?: string[]; msg?: string }) => `${(d.loc || []).join('.')}: ${d.msg || ''}`).join('； ');
-      } else if (err?.message) msg = err.message;
+      const msg = requestError(err).message || '更新时间段失败';
       alert(msg);
     }
   };
@@ -227,9 +216,9 @@ export default function SkillEdit() {
         await Service.createSkillApiV1SkillsPost(createData);
       }
       navigate('/skills');
-    } catch (error: any) {
+    } catch (error) {
       console.error('保存失败:', error);
-      setError(error?.body?.detail || error?.message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
       setSaving(false);
     }

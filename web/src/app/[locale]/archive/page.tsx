@@ -8,7 +8,7 @@ import PageLayout from '@/components/PageLayout'
 import AppSidebarLeft from '@/components/AppSidebarLeft'
 import ArchiveYearNav from '@/components/sidebar/ArchiveYearNav'
 import AppSidebarRight from '@/components/AppSidebarRight'
-import { getArchives, convertArchiveToPost, getMdFileContent } from '@/lib/api'
+import { getAllPublicArchives, convertArchiveToPost, getArchiveContent } from '@/lib/api'
 import type { Archive } from '@/lib/api'
 import { logger } from '@/lib/logger'
 import ArchiveYearList from '@/components/ArchiveYearList'
@@ -62,7 +62,7 @@ export default async function ArchivePage({ params }: ArchivePageProps) {
     getTranslations('archive'),
     getTranslations('nav'),
     // 搜索引擎与访客页面只展示公开归档
-    getArchives({ skip: 0, limit: 1000, is_public: true }),
+    getAllPublicArchives(),
   ])
 
   let archivePosts: ArchivePost[] = []
@@ -86,15 +86,7 @@ export default async function ArchivePage({ params }: ArchivePageProps) {
               // 只有在没有 parsed_metadata 时才获取 markdown 内容
               let markdownContent: string | undefined = undefined
               if (!archive.parsed_metadata) {
-                // 如果没有 parsed_metadata，尝试获取 markdown 内容以提取 frontmatter
-                // 优先使用 original_file_id 通过代理端点获取，如果失败则自动回退到 OSS 地址
-                if (archive.original_file_id) {
-                  // 使用 original_file_id 通过代理端点获取，传入 file_url 作为回退地址
-                  markdownContent = await getMdFileContent(archive.original_file_id, true, false, archive.file_url)
-                } else if (archive.file_url) {
-                  // 如果没有 original_file_id，直接使用 file_url
-                  markdownContent = await getMdFileContent(archive.file_url, true)
-                }
+                markdownContent = await getArchiveContent(archive.id)
               }
               const converted = convertArchiveToPost(archive, locale, markdownContent)
               return {

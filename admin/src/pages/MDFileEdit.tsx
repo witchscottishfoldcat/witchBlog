@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, Sparkles, Loader2 } from 'lucide-react';
 import { MdService } from '../services';
 import type { MDFileCreate, MDFileUpdate, MDFileWithContent } from '../services';
 import { aiApi } from '../services/aiApi';
 import { parseFrontmatter, serializeFrontmatter, type FrontmatterMeta } from '../utils/frontmatter';
+import { requestError } from '../utils/requestError';
 import './MDFileEdit.css';
 
 /** 正文标题大纲项：line 为正文行号（0 起），level 为 # 层级（1~4） */
@@ -32,7 +33,15 @@ function parseHeadings(content: string): HeadingItem[] {
 
 export default function MDFileEdit() {
   const { id } = useParams<{ id: string }>();
+  return <ArticleEditor key={id ?? 'new'} id={id} />;
+}
+
+function ArticleEditor({ id }: { id?: string }) {
   const isEdit = !!id;
+  const pending = useRef(false);
+  const original = useRef<{ content: string; meta: FrontmatterMeta } | undefined>(undefined);
+  const [ready, setReady] = useState(!isEdit);
+  const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -48,7 +57,7 @@ export default function MDFileEdit() {
     encrypted: false,
     is_public: false,
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [aiTagging, setAiTagging] = useState(false);
   const [error, setError] = useState('');
@@ -94,48 +103,38 @@ export default function MDFileEdit() {
   };
 
   useEffect(() => {
-    if (isEdit && id) {
-      loadFile();
-    }
-  }, [id, isEdit]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        handleSubmit(e);
+    if (!id) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const file: MDFileWithContent = await MdService.getMdFileContentApiV1MdFilesFileIdContentGet(Number(id));
+        if (!active) return;
+        if (file.id !== Number(id) || typeof file.content !== 'string') throw new Error('返回的文章内容不完整');
+        const { meta, body, hasPinned, hasEncrypted } = parseFrontmatter(file.content);
+        const initial = {
+          ...meta,
+          title: meta.title || file.title || '',
+          description: meta.description || file.description || '',
+          tags: meta.tags.length ? meta.tags : (file.tags || '').split(/[,，]/).map(t => t.trim()).filter(Boolean),
+          published: (meta.published || file.published || '').slice(0, 10),
+          category: (meta.category || file.category || '').trim(),
+          subcategory: (meta.subcategory || file.subcategory || '').trim(),
+          pinned: hasPinned ? meta.pinned : !!file.pinned,
+          encrypted: hasEncrypted ? meta.encrypted : !!file.encrypted,
+        };
+        original.current = { content: file.content, meta: initial };
+        setFormData({ ...initial, tags: initial.tags.join(', '), content: body,
+          filename: file.original_filename || '', is_public: !!file.is_public });
+        setReady(true);
+      } catch (error) {
+        if (active) setError(error instanceof Error ? error.message : '加载文件失败');
+      } finally {
+        if (active) setLoading(false);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [formData, isEdit, id]);
-
-  const loadFile = async () => {
-    if (!id) return;
-    setLoading(true);
-    try {
-      const file: MDFileWithContent = await MdService.getMdFileContentApiV1MdFilesFileIdContentGet(Number(id));
-      const { meta, body } = parseFrontmatter(file.content || '');
-      setFormData({
-        title: meta.title || file.title || '',
-        description: meta.description || file.description || '',
-        content: body,
-        filename: file.original_filename || '',
-        tags: meta.tags.length > 0 ? meta.tags.join(', ') : (file.tags || ''),
-        published: meta.published,
-        category: meta.category || file.category || '',
-        subcategory: meta.subcategory || file.subcategory || '',
-        pinned: meta.pinned,
-        encrypted: meta.encrypted,
-        is_public: file.is_public || false,
-      });
-    } catch (error) {
-      console.error('加载文件失败:', error);
-      setError('加载文件失败');
-    } finally {
-      setLoading(false);
-    }
-  };
+    void load();
+    return () => { active = false; };
+  }, [id, attempt]);
 
   const handleGenerateMeta = async () => {
     if (aiTagging) return;
@@ -184,11 +183,17 @@ export default function MDFileEdit() {
   // 表单提交与 Ctrl+S 快捷键都会触发：只依赖 preventDefault，兼容两类事件
   const handleSubmit = async (e: { preventDefault(): void }) => {
     e.preventDefault();
+    if (!ready || loading || pending.current || (isEdit && !original.current)) return;
+    if (!formData.title.trim() || formData.title.length > 200) {
+      setError('请输入 1 至 200 个字符的标题');
+      return;
+    }
+    pending.current = true;
     setError('');
     setSaving(true);
 
     try {
-      const content = serializeFrontmatter(buildMeta(), formData.content);
+      const content = serializeFrontmatter(buildMeta(), formData.content, original.current);
 
       if (isEdit && id) {
         const updateData: MDFileUpdate = {
@@ -222,17 +227,24 @@ export default function MDFileEdit() {
       }
       navigate('/md-files');
     } catch (error) {
-      const detail =
-        error && typeof error === 'object' && 'body' in error
-          ? (error as { body?: { detail?: string } }).body?.detail
-          : null;
-      const message = error instanceof Error ? error.message : null;
       console.error('保存失败:', error);
-      setError(detail || message || '保存失败');
+      setError(requestError(error).message || '保存失败');
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   };
+
+  const saveFromKeyboard = useEffectEvent((event: KeyboardEvent) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      void handleSubmit(event);
+    }
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => saveFromKeyboard(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   const wordCount = formData.content.trim().length;
   const readTimeMin = Math.max(1, Math.ceil(wordCount / 350));
@@ -293,7 +305,7 @@ export default function MDFileEdit() {
             type="button"
             className="wc-btn wc-btn-primary"
             onClick={handleSubmit}
-            disabled={saving}
+            disabled={!ready || loading || saving}
           >
             {saving ? '保存中...' : '保存文章'}
           </button>
@@ -302,6 +314,13 @@ export default function MDFileEdit() {
 
       {loading ? (
         <div className="wc-loading" style={{ minHeight: '12rem' }}><Loader2 size={18} className="wc-spinner" /> 加载中...</div>
+      ) : !ready ? (
+        <div role="alert" className="wc-alert wc-alert-error">
+          {error}
+          <button type="button" className="wc-btn wc-btn-secondary" onClick={() => {
+            setError(''); setLoading(true); setAttempt(value => value + 1);
+          }}>重新加载</button>
+        </div>
       ) : (
         <section className="wc-card edit-card-wrap">
           <div className="md-file-edit-body">

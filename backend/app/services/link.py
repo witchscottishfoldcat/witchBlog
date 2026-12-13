@@ -4,10 +4,13 @@ from typing import BinaryIO, List, Optional, Tuple
 from sqlalchemy import and_, desc, func, or_
 from sqlalchemy.orm import Session
 
+from app.core.storage_paths import LINK_IMAGES_PREFIX
 from app.models.link import Link as LinkModel
 from app.schemas.link import LinkCategoryStats, LinkCreate, LinkUpdate
+from app.services.minio_service import OSS_PROXY_PATH
 from app.services.minio_service import minio_service as _minio_singleton
 from app.services.minio_service import to_proxy_url
+from app.services.storage_cleanup import discard_object
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +130,7 @@ class LinkService:
             url=link.url,
             description=link.description,
             image_url=link.image_url,
+            image_type=link.image_type or "external",
             tags=link.tags,
             category=link.category,
             is_active=link.is_active,
@@ -217,20 +221,13 @@ class LinkService:
         Returns:
             bool: 删除是否成功
         """
-        # 如果是外部链接，不需要删除
-        if image_type == "external":
-            return True
-
-        # 如果是MinIO存储，提取对象名称并删除
-        if image_type == "minio" and image_url:
-            # 从完整URL中提取对象名称
-            # 格式: http://endpoint/bucket/object_name
-            parts = image_url.split("/")
-            if len(parts) >= 4:
-                object_name = "/".join(parts[3:])  # 从第4部分开始是对象名称
-                return self.minio_service.delete_link_image(object_name)
-
-        return False
+        if image_type != "minio" or not image_url:
+            return False
+        proxy = to_proxy_url(image_url) or ""
+        _, sep, name = proxy.partition(f"{OSS_PROXY_PATH}/")
+        if not sep or not name.startswith(LINK_IMAGES_PREFIX):
+            return False
+        return self.minio_service.delete_link_image(name)
 
     def update_link_with_image(
         self,
@@ -258,17 +255,25 @@ class LinkService:
         if not db_link:
             return None
 
-        # 删除旧图片（如果是MinIO存储）
-        if db_link.image_url and db_link.image_type == "minio":
-            self.delete_link_image(db_link.image_url, db_link.image_type)
-
-        # 上传新图片
+        old_url, old_type = db_link.image_url, db_link.image_type
         object_name, public_url = self.upload_link_image(
             image_data, image_name, content_type
         )
+        try:
+            link_update.image_url = public_url
+            link_update.image_type = "minio"
+            for key, value in link_update.model_dump(exclude_unset=True).items():
+                setattr(db_link, key, value)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            discard_object(self.minio_service, object_name)
+            raise
 
-        # 更新链接信息
-        link_update.image_url = public_url
-        link_update.image_type = "minio"
-
-        return self.update_link(link_id, link_update)
+        if old_url and old_url != public_url and old_type == "minio":
+            try:
+                self.delete_link_image(old_url, old_type)
+            except Exception:
+                logger.exception("链接 %s 的旧图清理失败", link_id)
+        self.db.refresh(db_link)
+        return db_link

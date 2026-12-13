@@ -1,7 +1,6 @@
 /* generated using openapi-typescript-codegen -- do not edit */
 /* istanbul ignore file */
 /* tslint:disable */
-/* eslint-disable */
 import type { ResourceLink } from './ResourceLink';
 /**
  * 资源链接列表响应模型

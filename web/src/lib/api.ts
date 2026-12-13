@@ -2,6 +2,7 @@
  * API 客户端
  */
 
+import { parseDocument } from 'yaml'
 import type { AnimeEntry } from '@/components/AnimeList'
 import { API_TIMEOUT, getApiBaseUrl } from './env'
 import { getImageUrl } from './image-utils'
@@ -184,18 +185,54 @@ export async function getPublicMdFiles(params: MdFilesParams = {}): Promise<MdFi
   }
 }
 
-/**
- * 根据 ID 获取单个 MD 文件
- */
-export async function getMdFileById(id: number): Promise<MdFile | null> {
-  try {
-    const response = await getPublicMdFiles({ skip: 0, limit: 1000 })
-    const file = response.files.find(f => f.id === id)
-    return file || null
-  } catch (error) {
-    logger.error('Failed to fetch MD file by ID:', error)
-    return null
+const POST_BATCH_SIZE = 200
+
+// 归档接口只有数组，文章列表还会返回总数。
+async function collectPosts<T extends { id: number }>(
+  read: (skip: number, limit: number) => Promise<{ items: T[]; total?: number }>
+): Promise<T[]> {
+  const rows = new Map<number, T>()
+  let skip = 0
+  while (true) {
+    const { items, total } = await read(skip, POST_BATCH_SIZE)
+    const before = rows.size
+    for (const item of items) rows.set(item.id, item)
+    skip += items.length
+    if (rows.size === before || (total !== undefined ? skip >= total : items.length < POST_BATCH_SIZE)) break
   }
+  return Array.from(rows.values())
+}
+
+export async function getAllPublicMdFiles(): Promise<MdFilesResponse> {
+  const files = await collectPosts<MdFile>(async (skip, limit) => {
+    const batch = await getPublicMdFiles({ skip, limit })
+    return { items: batch.files, total: batch.total }
+  })
+  return { files, total: files.length }
+}
+
+export function getAllPublicArchives(): Promise<Archive[]> {
+  return collectPosts<Archive>(async (skip, limit) => ({
+    items: await getArchives({ skip, limit, is_public: true }),
+  }))
+}
+
+export function archiveSlug(id: number) {
+  return 'archive-' + id
+}
+
+async function readPostRecord<T>(path: string): Promise<T | null> {
+  const response = await fetch(API_BASE_URL + path, {
+    signal: AbortSignal.timeout(10000),
+    next: { revalidate: 60 },
+  })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error('文章读取失败 ' + response.status)
+  return response.json()
+}
+
+export function getMdFileById(id: number): Promise<MdFile | null> {
+  return readPostRecord<MdFile>('/api/v1/md-files/public/' + id)
 }
 
 // Markdown 文件内容缓存（内存缓存，避免重复请求）
@@ -609,59 +646,25 @@ export function parseMarkdownWithFrontmatter(content: string): {
     return { frontmatter: {}, content: content || '' }
   }
 
-  // 简单的 frontmatter 解析（不使用 gray-matter，避免依赖）
-  const frontmatterRegex = /^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/
-  const match = content.match(frontmatterRegex)
+  // 只移除头部和结束标记自身的换行，保留正文首行缩进。
+  const header = /^(?:\uFEFF)?(?:[ \t]*\r?\n)*---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(content)
+  if (!header || header.index !== 0) return { frontmatter: {}, content }
 
-  if (!match) {
-    return { frontmatter: {}, content }
+  const body = content.slice(header[0].length)
+  try {
+    const doc = parseDocument(header[1])
+    if (doc.errors.length) return { frontmatter: {}, content: body }
+    const data: unknown = doc.toJS()
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { frontmatter: {}, content: body }
+    const frontmatter: Frontmatter = { ...data }
+    for (const key of ['title', 'published', 'updated', 'description', 'image', 'category', 'subcategory'] as const) {
+      if (frontmatter[key] != null) frontmatter[key] = String(frontmatter[key])
+    }
+    if (frontmatter.tags != null) frontmatter.tags = normalizeTags(frontmatter.tags)
+    return { frontmatter, content: body }
+  } catch {
+    return { frontmatter: {}, content: body }
   }
-
-  const frontmatterText = match[1]
-  const markdownContent = match[2] || ''
-
-  // 解析 frontmatter 键值对
-  const frontmatter: Frontmatter = {}
-  const lines = frontmatterText.split('\n')
-
-  for (const line of lines) {
-    const colonIndex = line.indexOf(':')
-    if (colonIndex === -1) continue
-
-    const key = line.slice(0, colonIndex).trim()
-    let value = line.slice(colonIndex + 1).trim()
-
-    // 移除引号
-    if ((value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1)
-    }
-
-    // 处理数组（如 tags: [Demo, Example]）
-    if (value.startsWith('[') && value.endsWith(']')) {
-      const arrayContent = value.slice(1, -1)
-      frontmatter[key] = key.toLowerCase() === 'tags'
-        ? normalizeTags(arrayContent)
-        : arrayContent
-          .split(',')
-          .map(item => item.trim().replace(/^["']|["']$/g, ''))
-          .filter(Boolean)
-    }
-    // 处理布尔值
-    else if (value === 'true' || value === 'false') {
-      frontmatter[key] = value === 'true'
-    }
-    // 处理空值
-    else if (value === '' || value === "''" || value === '""') {
-      frontmatter[key] = ''
-    }
-    // 普通字符串
-    else {
-      frontmatter[key] = value
-    }
-  }
-
-  return { frontmatter, content: markdownContent }
 }
 
 /**
@@ -735,15 +738,26 @@ export async function getArchives(params: ArchivesParams = {}): Promise<Archive[
 /**
  * 根据归档 ID 获取单个归档文件
  */
-export async function getArchiveById(id: number): Promise<Archive | null> {
-  try {
-    const archives = await getArchives({ skip: 0, limit: 1000, is_public: true })
-    const archive = archives.find(a => a.id === id)
-    return archive || null
-  } catch (error) {
-    logger.error('Failed to fetch archive by ID:', error)
-    return null
+export function getArchiveById(id: number): Promise<Archive | null> {
+  return readPostRecord<Archive>('/api/v1/md-file-archive/archives/' + id)
+}
+
+export async function getArchiveContent(id: number): Promise<string> {
+  const record = await readPostRecord<{ content: string }>('/api/v1/md-file-archive/archives/' + id + '/content')
+  return record?.content ?? ''
+}
+
+export async function resolvePost(slug: string) {
+  const match = /^(archive-)?([1-9][0-9]*)$/.exec(slug)
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return null
+  const id = Number(match[2])
+  // 旧数字地址优先保留普通文章，只有文章不存在时才兼容旧归档地址。
+  if (!match[1]) {
+    const mdFile = await getMdFileById(id)
+    if (mdFile) return { mdFile, archive: null, canonicalSlug: slug }
   }
+  const archive = await getArchiveById(id)
+  return archive ? { mdFile: null, archive, canonicalSlug: archiveSlug(id) } : null
 }
 
 /**
@@ -849,17 +863,10 @@ export function convertArchiveToPost(archive: Archive, _locale: string, markdown
   // 优先使用 parsed_metadata 中的字段（后端已解析好的，编码正确）
   const parsedMeta = archive.parsed_metadata
 
-  // 解析 tags：优先使用 parsed_metadata.tags，否则使用 archive.tags
-  let tags: string[] = []
-  if (parsedMeta && parsedMeta.tags) {
-    if (typeof parsedMeta.tags === 'string') {
-      tags = parsedMeta.tags.split(',').map(tag => tag.trim()).filter(Boolean)
-    } else if (Array.isArray(parsedMeta.tags)) {
-      tags = parsedMeta.tags.map(tag => String(tag).trim()).filter(Boolean)
-    }
-  } else if (archive.tags) {
-    tags = archive.tags.split(',').map(tag => tag.trim()).filter(Boolean)
-  }
+  const tags = normalizeTags(
+    typeof parsedMeta?.tags === 'string' || Array.isArray(parsedMeta?.tags)
+      ? parsedMeta.tags : archive.tags
+  )
 
   // 标题：优先使用 parsed_metadata.title，否则从 markdown frontmatter 解析，最后使用 archive.title
   let title = archive.title || archive.original_filename || 'Untitled'
@@ -903,7 +910,9 @@ export function convertArchiveToPost(archive: Archive, _locale: string, markdown
   }
 
   // 日期：优先使用 parsed_metadata.published，否则使用 archive.published，最后使用 archive_date 或 created_at
-  let date = archive.published || archive.archive_date || archive.created_at || archive.updated_at || new Date().toISOString()
+  // 部分旧归档的 published 是发布标记，不能当作日期。
+  const published = typeof archive.published === 'string' ? archive.published : null
+  let date = published || archive.archive_date || archive.created_at || archive.updated_at || new Date().toISOString()
   if (parsedMeta && parsedMeta.published) {
     // parsed_metadata.published 可能是字符串日期
     const parsedDate = typeof parsedMeta.published === 'string' ? parsedMeta.published : String(parsedMeta.published)
@@ -932,7 +941,7 @@ export function convertArchiveToPost(archive: Archive, _locale: string, markdown
     archiveReason?: string
     archiveDate?: string
   } = {
-    slug: archive.id.toString(), // 使用归档 ID 作为 slug
+    slug: archiveSlug(archive.id),
     title,
     date,
     description,
@@ -3119,6 +3128,15 @@ export async function getLanguageStats(limit: number = 10): Promise<LanguageStat
   }
 }
 
+// 标签及分类使用和文章列表一致的数据范围，无需逐篇下载正文。
+async function getPublicPostSummaries() {
+  const [{ files }, archives] = await Promise.all([getAllPublicMdFiles(), getAllPublicArchives()])
+  return [
+    ...files.map(file => convertMdFileToPost(file, 'en')),
+    ...archives.map(archive => convertArchiveToPost(archive, 'en')),
+  ]
+}
+
 /**
  * 获取所有标签（从 API 和 contentlayer）
  * 用于在侧边栏显示标签列表
@@ -3127,26 +3145,13 @@ export async function getAllTags(): Promise<{ tags: string[]; tagCountMap: Map<s
   const tagCountMap = new Map<string, number>()
 
   try {
-    // 从 API 获取公开 MD 文件（减少数量，优化性能）
-    // 只获取前 50 条，足够统计标签使用频率
-    const apiResponse = await getPublicMdFiles({ skip: 0, limit: 50 })
-
-    // 直接使用 API 返回的 parsed_metadata，不获取文件内容（大幅提升性能）
-    apiResponse.files.forEach((file) => {
-      const post = convertMdFileToPost(file, 'en') // locale 不影响标签提取
-
-      // 直接使用 API 返回的 tags（parsed_metadata 中已解析好的）
-      // 不再获取文件内容，避免大量网络请求
-      if (post.tags && Array.isArray(post.tags)) {
-        post.tags.forEach((tag) => {
-          if (tag && tag.trim()) {
-            const normalizedTag = tag.trim()
-            tagCountMap.set(normalizedTag, (tagCountMap.get(normalizedTag) || 0) + 1)
-          }
-        })
+    const posts = await getPublicPostSummaries()
+    for (const post of posts) {
+      for (const tag of post.tags ?? []) {
+        const label = tag.trim()
+        if (label) tagCountMap.set(label, (tagCountMap.get(label) || 0) + 1)
       }
-    })
-
+    }
   } catch (error) {
     logger.warn('Failed to fetch tags from API:', error)
   }
@@ -3205,18 +3210,8 @@ export async function getAllCategories(): Promise<{ categories: CategoryHierarch
   }
 
   try {
-    // 从 API 获取公开 MD 文件（减少数量，优化性能）
-    // 只获取前 50 条，足够统计分类使用频率
-    const apiResponse = await getPublicMdFiles({ skip: 0, limit: 50 })
-
-    // 直接使用 API 返回的 parsed_metadata，不获取文件内容（大幅提升性能）
-    apiResponse.files.forEach((file) => {
-      const post = convertMdFileToPost(file, 'en') // locale 不影响分类提取
-
-      // 直接使用 API 返回的 category（parsed_metadata 中已解析好的）
-      // 不再获取文件内容，避免大量网络请求
-      addCategory(post.category, post.subcategory)
-    })
+    const posts = await getPublicPostSummaries()
+    for (const post of posts) addCategory(post.category, post.subcategory)
   } catch (error) {
     logger.warn('Failed to fetch categories from API:', error)
   }

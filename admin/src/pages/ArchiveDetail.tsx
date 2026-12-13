@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Calendar, FileText, Trash2, Loader2 } from 'lucide-react';
 import { MdService } from '../services';
@@ -15,25 +15,15 @@ export default function ArchiveDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
 
-  useEffect(() => {
-    if (!Number.isInteger(archiveId)) {
-      setError('无效的归档 ID');
-      setLoading(false);
-      return;
-    }
-    loadArchive();
-  }, [archiveId]);
-
-  const loadArchive = async () => {
+  const loadArchive = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [archives, archiveContent] = await Promise.all([
-        MdService.readArchivesApiV1MdFileArchiveArchivesGet(),
+      const [record, archiveContent] = await Promise.all([
+        MdService.readArchiveApiV1MdFileArchiveArchivesArchiveIdGet(archiveId),
         MdService.readArchiveContentApiV1MdFileArchiveArchivesArchiveIdContentGet(archiveId),
       ]);
-      const list = Array.isArray(archives) ? archives : [];
-      setArchive(list.find(a => a.id === archiveId) || null);
+      setArchive(record);
       setContent(archiveContent.content || '');
     } catch (err) {
       console.error('加载归档详情失败:', err);
@@ -41,7 +31,16 @@ export default function ArchiveDetail() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [archiveId]);
+
+  useEffect(() => {
+    if (!Number.isInteger(archiveId)) {
+      setError('无效的归档 ID');
+      setLoading(false);
+      return;
+    }
+    loadArchive();
+  }, [loadArchive, archiveId]);
 
   const handleDelete = async () => {
     if (!confirm('确定要删除这个归档吗？')) return;

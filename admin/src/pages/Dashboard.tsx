@@ -25,7 +25,7 @@ import { Service, MdService } from '../services';
 import type { MDFile } from '../services/models/MDFile';
 import { siteStatsApi, type SiteStatsOverview, type StatsPeriod } from '../services/siteStatsApi';
 import { getCurrentUser } from '../utils/auth';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/useToast';
 import type { User } from '../services/models/User';
 import './Dashboard.css';
 
@@ -44,12 +44,16 @@ function formatDayLabel(dateStr: string, period: StatsPeriod): string {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-function ChartTooltip({ active, payload, label }: any) {
+function ChartTooltip({ active, payload, label }: {
+  active?: boolean;
+  label?: string | number;
+  payload?: Array<{ dataKey: string; color?: string; name?: string; value?: number | string }>;
+}) {
   if (!active || !payload || payload.length === 0) return null;
   return (
     <div className="bento-chart-tooltip">
       <p className="bento-tooltip-label">{label}</p>
-      {payload.map((entry: any) => (
+      {payload.map((entry) => (
         <div key={entry.dataKey} className="bento-tooltip-row">
           <span className="bento-tooltip-dot" style={{ background: entry.color }} />
           <span className="bento-tooltip-name">{entry.name}</span>
@@ -99,11 +103,11 @@ export default function Dashboard() {
 
       if (results[0].status === 'fulfilled' && results[0].value) setUser(results[0].value);
 
-      const mdRes = results[1].status === 'fulfilled' ? (results[1].value as any) : { total: 0, files: [] };
+      const mdRes = results[1].status === 'fulfilled' ? results[1].value : { total: 0, files: [] };
       setRecentFiles(mdRes.files || []);
       setStats({
         mdFiles: mdRes.total || 0,
-        diaries: results[2].status === 'fulfilled' ? ((results[2].value as any)?.total || 0) : 0,
+        diaries: results[2].status === 'fulfilled' ? (results[2].value?.total || 0) : 0,
         links: results[3].status === 'fulfilled' ? (Array.isArray(results[3].value) ? results[3].value.length : 0) : 0,
       });
 
